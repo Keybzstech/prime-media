@@ -1,0 +1,43 @@
+.prime-private-chat-root{position:fixed;right:22px;bottom:22px;z-index:1200;font-family:inherit}
+.prime-private-chat-launcher{display:flex;align-items:center;justify-content:center;gap:9px;min-height:52px;padding:0 19px;border:0;border-radius:999px;background:#b5121b;color:#fff;font-weight:800;box-shadow:0 8px 26px rgba(25,35,55,.24);cursor:pointer;transition:transform .16s ease,box-shadow .16s ease}
+.prime-private-chat-launcher:hover{transform:translateY(-2px);box-shadow:0 11px 30px rgba(25,35,55,.28)}
+.prime-private-chat-launcher span:first-child{font-size:20px;line-height:1}.prime-private-chat-unread-dot{width:9px;height:9px;flex:0 0 9px;border:2px solid #fff;border-radius:50%;background:#fbbf24;box-shadow:0 0 0 2px rgba(255,255,255,.15)}
+.prime-private-chat-panel{position:absolute;right:0;bottom:66px;width:min(390px,calc(100vw - 28px));height:min(650px,calc(100vh - 112px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #dce3ed;border-radius:18px;background:#fff;box-shadow:0 18px 60px rgba(15,30,52,.25);color:#172235}
+.prime-private-chat-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 18px 15px;background:#14243d;color:#fff}
+.prime-private-chat-header h2{margin:5px 0 4px;font-size:18px;line-height:1.25}
+.prime-private-chat-header p{margin:0;color:#cbd5e1;font-size:12px}
+.prime-private-chat-eyebrow{color:#fca5a5;font-size:9px;font-weight:900;letter-spacing:.13em}
+.prime-private-chat-close{width:34px;height:34px;flex:0 0 34px;border:1px solid rgba(255,255,255,.24);border-radius:50%;background:rgba(255,255,255,.08);color:#fff;font-size:23px;line-height:1;cursor:pointer}
+.prime-private-chat-privacy{display:flex;gap:8px;align-items:flex-start;padding:10px 14px;background:#f0fdf4;color:#166534;font-size:11px;line-height:1.5;border-bottom:1px solid #dcfce7}
+.prime-private-chat-notice{margin:10px 13px 0;padding:9px 11px;border-radius:9px;font-size:12px;line-height:1.45}
+.prime-private-chat-notice.info{background:#eff6ff;color:#1e40af}.prime-private-chat-notice.success{background:#f0fdf4;color:#166534}.prime-private-chat-notice.error{background:#fef2f2;color:#991b1b}
+.prime-private-chat-state{padding:22px 18px;color:#52647d;font-size:13px;line-height:1.6}
+.prime-private-chat-state strong{display:block;color:#172235;font-size:14px}
+.prime-private-chat-state p{margin:8px 0 12px}.prime-private-chat-state a{color:#b5121b;font-weight:800}
+.prime-private-chat-start{display:grid;gap:8px;padding:16px;overflow:auto}
+.prime-private-chat-intro{margin:0 0 5px;color:#52647d;font-size:12px;line-height:1.55}
+.prime-private-chat-start label,.prime-private-chat-reply label{color:#26364d;font-size:12px;font-weight:800}
+.prime-private-chat-start label span{font-weight:500;color:#7b8798}
+.prime-private-chat-start input,.prime-private-chat-start textarea,.prime-private-chat-reply textarea{width:100%;min-width:0;padding:10px 11px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#172235;font:inherit;font-size:13px;outline:none;resize:vertical}
+.prime-private-chat-start input:focus,.prime-private-chat-start textarea:focus,.prime-private-chat-reply textarea:focus{border-color:#b5121b;box-shadow:0 0 0 3px rgba(181,18,27,.1)}
+.prime-private-chat-start textarea,.prime-private-chat-reply textarea{min-height:86px;line-height:1.5}
+.prime-private-chat-compose-footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.prime-private-chat-compose-footer small{color:#8792a2;font-size:10px}
+.prime-private-chat-compose-footer button,.prime-private-chat-closed button{min-height:38px;padding:0 14px;border:0;border-radius:8px;background:#b5121b;color:#fff;font-size:12px;font-weight:800;cursor:pointer}
+.prime-private-chat-compose-footer button:disabled{opacity:.5;cursor:not-allowed}
+.prime-private-chat-session-note{margin:4px 0 0;color:#7b8798;font-size:10px;line-height:1.45}
+.prime-private-chat-thread-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;border-bottom:1px solid #e5eaf1}
+.prime-private-chat-thread-heading strong{display:block;color:#172235;font-size:12px}.prime-private-chat-thread-heading small{display:block;margin-top:3px;color:#7b8798;font-size:10px}
+.prime-private-chat-status{padding:4px 8px;border-radius:99px;font-size:9px;font-weight:900;text-transform:uppercase}.prime-private-chat-status.open{background:#dcfce7;color:#166534}.prime-private-chat-status.closed{background:#e2e8f0;color:#475569}
+.prime-private-chat-messages{display:flex;flex:1;flex-direction:column;gap:10px;overflow:auto;padding:14px;background:#f7f9fc;overscroll-behavior:contain}
+.prime-private-chat-message{display:flex;width:100%}.prime-private-chat-message.from-reader{justify-content:flex-end}.prime-private-chat-message.from-staff{justify-content:flex-start}
+.prime-private-chat-bubble{max-width:88%;padding:9px 11px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;box-shadow:0 1px 2px rgba(15,30,52,.04)}
+.prime-private-chat-message.from-reader .prime-private-chat-bubble{border-color:#f2c6ca;background:#fff5f5;border-bottom-right-radius:4px}.prime-private-chat-message.from-staff .prime-private-chat-bubble{border-bottom-left-radius:4px}
+.prime-private-chat-sender{display:block;margin-bottom:4px;color:#a5121b;font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:.04em}
+.prime-private-chat-bubble p{margin:0;color:#26364d;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.prime-private-chat-bubble time{display:block;margin-top:6px;color:#8b96a6;font-size:9px;text-align:right}
+.prime-private-chat-reply{display:grid;gap:8px;padding:12px;border-top:1px solid #e5eaf1;background:#fff}
+.prime-private-chat-closed{padding:13px;border-top:1px solid #e5eaf1}.prime-private-chat-closed p{margin:0 0 10px;color:#64748b;font-size:11px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:520px){.prime-private-chat-root{right:12px;bottom:12px}.prime-private-chat-panel{right:-2px;bottom:62px;width:calc(100vw - 24px);height:min(640px,calc(100dvh - 92px));border-radius:15px}.prime-private-chat-launcher{min-height:48px;padding:0 16px}}
+@media(prefers-reduced-motion:reduce){.prime-private-chat-launcher{transition:none}.prime-private-chat-launcher:hover{transform:none}}

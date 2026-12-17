@@ -1,0 +1,108 @@
+/* PRIME MEDIA 2.0 — unified newsroom workspace design. */
+.admin-shell {
+  --ad-bg:#f2f4f6; --ad-white:#fff; --ad-ink:#12243a; --ad-muted:#718093;
+  --ad-line:#dfe5eb; --ad-purple:#c91d2b; --ad-purple-dark:#a91420;
+  --ad-shadow:0 8px 26px rgba(8,26,45,.055);
+  background:var(--ad-bg); color:var(--ad-ink);
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+.admin-sidebar { background:#071a2d; box-shadow:5px 0 24px rgba(4,18,32,.09); }
+.admin-logo-mark { background:#d51f2a; border-radius:7px; box-shadow:none; }
+.admin-nav button.active,.admin-nav a.active { background:#c91d2b; box-shadow:inset 3px 0 0 #fff; }
+.admin-topbar { min-height:76px; background:rgba(255,255,255,.96); border-bottom-color:#dfe5eb; backdrop-filter:blur(14px); }
+.admin-content { max-width:1760px; padding:clamp(18px,2.5vw,38px); }
+.admin-section-heading h1,.admin-section-heading h2,.admin-page-heading h1 { color:#071a2d; letter-spacing:-.04em; }
+.admin-eyebrow,.admin-kicker { color:#bd1e2b; letter-spacing:.14em; }
+.admin-welcome-banner { background:linear-gradient(115deg,#071a2d 0%,#102f4c 62%,#8e1b28 130%); border:1px solid #173b5b; border-radius:8px; box-shadow:0 14px 28px rgba(7,26,45,.12); }
+.admin-stat-card,.admin-panel { border-radius:7px; border-color:#dfe5eb; box-shadow:0 4px 15px rgba(8,26,45,.035) !important; }
+.admin-stat-card { min-height:124px; }
+.admin-stat-icon { background:#fff0f1; color:#bd1e2b; border-radius:7px; }
+.admin-quick-create,.admin-button.admin-primary,.admin-welcome-primary { background:#c91d2b; box-shadow:none; border-radius:5px; }
+.admin-quick-create:hover,.admin-button.admin-primary:hover { background:#a91420; }
+.admin-button,.admin-small-button,.admin-signout-small { border-radius:5px; }
+.admin-content input:not([type="checkbox"]):not([type="radio"]),.admin-content select,.admin-content textarea { border-radius:5px; }
+.admin-table-wrap th { background:#f1f4f6; color:#425267; }
+.admin-status-published,.admin-status-approved { background:#e7f6ed; color:#17633e; }
+.admin-alert { border-radius:5px; }
+.admin-login-page { background:radial-gradient(circle at 20% 10%,#193b59 0,transparent 35%),#071a2d; }
+.admin-login-card { border-radius:9px !important; box-shadow:0 24px 80px rgba(0,0,0,.25) !important; }
+.admin-comment-card { border-radius:6px !important; }
+.admin-nav button:focus-visible,.admin-nav a:focus-visible,.admin-content button:focus-visible,.admin-content a:focus-visible { outline:3px solid rgba(213,31,42,.36); outline-offset:2px; }
+@media(max-width:760px) {
+  .admin-sidebar { background:#071a2d; }
+  .admin-nav-groups { scrollbar-width:thin; }
+  .admin-content { padding:16px 12px 24px; }
+  .admin-panel { padding:16px; }
+  .admin-welcome-banner { border-radius:6px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .admin-shell *, .admin-shell *::before, .admin-shell *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; }
+}
+
+.admin-visibility-hidden { display:block; margin-top:5px; color:#a91420; font-size:10px; font-weight:800; }
+.admin-official-reply-form { display:grid; gap:9px; margin-top:14px; padding:15px; border:1px solid #ead1d3; border-left:4px solid #c91d2b; border-radius:6px; background:#fff9f9; }
+.admin-official-reply-form strong { color:#8f1721; font-size:12px; letter-spacing:.04em; }
+.admin-official-reply-form textarea,.admin-revision-note textarea { width:100%; min-height:82px; padding:11px 12px; border:1px solid #d7dfe7; border-radius:5px; background:#fff; color:#14243a; font:inherit; }
+.admin-official-reply-form small { color:#6c7a89; font-size:11px; }
+.admin-revision-list { display:grid; gap:15px; }
+.admin-revision-card { margin:0; }
+.admin-revision-status { display:inline-block; margin-bottom:7px; color:#b51d29; font-size:9px; font-weight:900; letter-spacing:.13em; }
+.admin-revision-diff { display:grid; gap:12px; margin:14px 0; }
+.admin-revision-diff > div { padding:12px; border:1px solid #e4e9ee; border-radius:5px; background:#f8fafb; }
+.admin-revision-diff strong { color:#526175; font-size:10px; letter-spacing:.08em; text-transform:uppercase; }
+.admin-revision-diff p { margin:6px 0 0; color:#23354a; font-size:13px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+.admin-revision-note { display:grid; gap:7px; margin:12px 0; color:#33465a; font-size:12px; font-weight:800; }
+
+
+/* 2.1 newsroom workspace refinement: clearer hierarchy, calmer surfaces, better touch targets */
+.admin-shell {
+  --ad-radius: 12px;
+  --ad-focus: #2563eb;
+  min-height: 100vh;
+}
+.admin-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  box-shadow: 0 4px 18px rgba(7,26,45,.045);
+}
+.admin-content { width: min(100%, 1840px); margin-inline: auto; }
+.admin-panel, .admin-stat-card, .admin-welcome-banner, .admin-modal,
+.admin-card, .admin-table-wrap {
+  border-radius: var(--ad-radius) !important;
+}
+.admin-panel, .admin-stat-card { transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease; }
+.admin-panel:hover, .admin-stat-card:hover {
+  border-color: #cbd5df;
+  box-shadow: 0 10px 26px rgba(8,26,45,.07) !important;
+}
+.admin-nav button, .admin-nav a { min-height: 42px; }
+.admin-button, .admin-small-button, .admin-quick-create { min-height: 38px; }
+.admin-content :where(input,select,textarea):focus-visible,
+.admin-shell :where(button,a):focus-visible {
+  outline: 3px solid var(--ad-focus);
+  outline-offset: 2px;
+}
+.admin-table-wrap { overflow: auto; }
+.admin-table-wrap table { min-width: 680px; }
+.admin-table-wrap th { position: sticky; top: 0; z-index: 1; }
+.admin-content :where(.admin-empty-state,.admin-empty,.empty-state) {
+  border: 1px dashed #cbd5df;
+  border-radius: 12px;
+  background: linear-gradient(180deg,#fff,#f8fafc);
+}
+@media (max-width: 900px) {
+  .admin-content { padding: 16px; }
+}
+@media (max-width: 640px) {
+  .admin-content { padding: 12px; }
+  .admin-topbar { min-height: 60px; }
+  .admin-panel { padding: 14px !important; }
+  .admin-content :where(button,.admin-button,.admin-small-button) { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell *, .admin-shell *::before, .admin-shell *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}

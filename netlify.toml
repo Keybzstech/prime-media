@@ -1,0 +1,55 @@
+# MY NEWS WEBSITE — Part 32: Netlify deployment configuration
+# Place this file in your Vite project root, beside package.json.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  REQUIRE_ARTICLE_PRERENDER = "true"
+  REQUIRE_PUBLIC_CONTACT = "true"
+
+# Serve the React app when visitors open /admin or refresh a client-side page.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Basic browser protections without interfering with Supabase/API connections.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "DENY"
+    X-Permitted-Cross-Domain-Policies = "none"
+    X-Download-Options = "noopen"
+    X-DNS-Prefetch-Control = "off"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+    Permissions-Policy = "camera=(), geolocation=(), microphone=(), payment=(), usb=()"
+    Content-Security-Policy-Report-Only = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.openverse.org https://commons.wikimedia.org http://127.0.0.1:11434 http://localhost:11434; frame-src 'self' https:; media-src 'self' blob: https:; upgrade-insecure-requests"
+
+# Long-lived caching for fingerprinted Vite assets; HTML remains revalidated.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/favicon.svg"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
+# Never cache authenticated newsroom shells or invitation routes in shared caches.
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0, must-revalidate"
+    Pragma = "no-cache"
+
+[[headers]]
+  for = "/staff/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0, must-revalidate"
+    Pragma = "no-cache"

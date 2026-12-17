@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /staff/
+
+# Add the production sitemap URL after the canonical public domain is confirmed.
