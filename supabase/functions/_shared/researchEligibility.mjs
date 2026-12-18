@@ -15,8 +15,23 @@ export function canExtractResearchText(source) {
   const reference = String(source.rights_reference ?? '').trim()
   return Boolean(reference && (!/^[a-z][a-z0-9+.-]*:\/\//i.test(reference) || researchHost(reference)))
 }
+export function plainText(value) {
+  return String(value ?? '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&(?:#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi, ' ')
+    .replace(/AI-assisted news brief[^.]*\./gi, ' ')
+    .replace(/Sources:.*$/gim, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 export function evidenceWordCount(text) {
-  return typeof text === 'string' && text.trim() ? text.trim().split(/\s+/).length : 0
+  const clean = plainText(text)
+  return clean ? clean.split(/\s+/).length : 0
 }
 export function assessPublisherEvidence(sources, publishers, originalSourceId, publisherKey = host => host) {
   const registry = new Map(publishers.map(source => [source.id, source]))
@@ -34,7 +49,7 @@ export function assessPublisherEvidence(sources, publishers, originalSourceId, p
     else if (ids.has(publisher.id) || domains.has(domain)) reason = 'duplicate_publisher'
     else {
       // Exact and near-verbatim reuse across domains is not independent evidence.
-      const tokenize = value => new Set(value.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+      const tokenize = value => new Set(plainText(value).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
       const tokens = tokenize(evidence.text)
       if (accepted.some(other => {
         const prior = tokenize(other.text)
@@ -46,5 +61,5 @@ export function assessPublisherEvidence(sources, publishers, originalSourceId, p
     ids.add(publisher.id); domains.add(domain); accepted.push(evidence)
   }
   const words = accepted.reduce((sum, evidence) => sum + evidenceWordCount(evidence.text), 0)
-  return {accepted, rejected, domains: [...domains], words, ready: accepted.length >= 2 && domains.size >= 2 && words >= 180}
+  return {accepted, rejected, domains: [...domains], words, ready: accepted.length >= 2 && domains.size >= 2 && words >= 300}
 }

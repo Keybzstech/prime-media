@@ -22,7 +22,7 @@ type ResearchSource = {
 }
 
 function allowedOrigins(): string[] {
-  const local = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
+  const local = ['https://the-prime-media.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
   const configured = (Deno.env.get('NEWSROOM_ADMIN_ORIGIN') || '').split(',').map(value => value.trim().replace(/\/$/, '')).filter(Boolean)
   return [...new Set([...local, ...configured])]
 }
@@ -151,7 +151,17 @@ async function readLimited(res: Response, limitBytes = MAX_BYTES): Promise<strin
   return new TextDecoder().decode(all)
 }
 function cleanArticle(html: string) {
-  const { document } = parseHTML(html)
+  type ResearchDomNode = {
+    querySelector(selector: string): ResearchDomNode | null
+    querySelectorAll(selector: string): Iterable<ResearchDomNode>
+    getAttribute(name: string): string | null
+    textContent: string | null
+    remove(): void
+  }
+
+  const { document } = parseHTML(html) as unknown as {
+    document: ResearchDomNode
+  }
   for (const el of document.querySelectorAll('script,style,noscript,nav,footer,aside,form,iframe,svg,button,figure,figcaption,[aria-label="advertisement"],.advertisement,.ads,.related,.related-posts,.share-buttons,.newsletter,.cookie-banner')) el.remove()
   const title = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || document.querySelector('h1')?.textContent?.trim() || ''
   const author = document.querySelector('meta[name="author"]')?.getAttribute('content') || ''
@@ -179,7 +189,7 @@ async function fetchPublicHtml(url: URL): Promise<string> {
   return await readLimited(res)
 }
 
-async function independentResearch(db: ReturnType<typeof createClient>, item: Row, originalHost: string, limitations: string[]): Promise<ResearchSource[]> {
+async function independentResearch(db: ReturnType<typeof createClient<any>>, item: Row, originalHost: string, limitations: string[]): Promise<ResearchSource[]> {
   const { data, error } = await db.from('newsroom_news_sources')
     .select('id,name,enabled,usage_permission,source_type,feed_url,source_homepage,notes,full_text_research_allowed,rights_reference,rights_status,research_priority')
     .eq('enabled', true).eq('usage_permission', 'approved').eq('source_type', 'rss').order('research_priority', {ascending:true}).order('id').limit(30)
@@ -334,7 +344,7 @@ async function freeDiscovery(item: Row, limitations: string[]) {
   return leads
 }
 // Retrieve direct discovery links only from explicitly authorized source records.
-async function discoveryEvidence(db: ReturnType<typeof createClient>, item: Row, leads: ReturnType<typeof filterDiscoveryLeads>, limitations: string[]): Promise<ResearchSource[]> {
+async function discoveryEvidence(db: ReturnType<typeof createClient<any>>, item: Row, leads: ReturnType<typeof filterDiscoveryLeads>, limitations: string[]): Promise<ResearchSource[]> {
   if (!leads.length) return []
   const {data,error}=await db.from('newsroom_news_sources').select('id,name,enabled,usage_permission,source_type,source_homepage,notes,full_text_research_allowed,rights_reference,rights_status,research_priority').eq('enabled',true).eq('usage_permission','approved').limit(200)
   if(error) { limitations.push('Discovery source registry lookup failed.'); return [] }
@@ -473,7 +483,7 @@ Deno.serve(async req => {
       ? await db.from('newsroom_news_sources').select('id,enabled,usage_permission,source_homepage,notes,full_text_research_allowed,rights_reference,rights_status,research_priority').eq('id', item.source_id).maybeSingle()
       : { data: null, error: null }
     if (sourceError) throw sourceError
-    if (!approvedResearchPublisher(source)) return reply(origin, 403, { error: 'Source must remain approved and enabled' })
+    if (!source || !approvedResearchPublisher(source)) return reply(origin, 403, { error: 'Source must remain approved and enabled' })
     const approvedPrimary = Boolean(source?.enabled && source.usage_permission === 'approved' && canExtractResearchText(source))
     const homepage = permittedUrl(source?.source_homepage)
     if (approvedPrimary && homepage && hostKey(original) === hostKey(homepage)) {
@@ -505,7 +515,7 @@ Deno.serve(async req => {
     }
     let webCount = 0
     let web: ResearchSource[] = []
-    if ((!scheduled || Deno.env.get('PRIME_MEDIA_SCHEDULED_WEB_RESEARCH') === 'true') && (independent.length < 2 || independent.reduce((sum, x) => sum + (x.text.trim() ? x.text.trim().split(/\s+/).length : 0), 0) < 180)) {
+    if (payload.allow_paid_research === true && payload.free_only !== true && (!scheduled || Deno.env.get('PRIME_MEDIA_SCHEDULED_WEB_RESEARCH') === 'true') && (independent.length < 2 || independent.reduce((sum, x) => sum + (x.text.trim() ? x.text.trim().split(/\s+/).length : 0), 0) < 180)) {
       web = await tavilyResearch(item, hostKey(original), independent, limitations)
       webCount = web.length
       // Search summaries remain discovery leads. Only dated, direct, authorized links may be extracted.
@@ -524,7 +534,7 @@ Deno.serve(async req => {
       sum + (source.text.trim() ? source.text.trim().split(/\s+/).filter(Boolean).length : 0), 0)
     const fallbackReady = assessed.ready
     if (!fallbackReady) {
-      limitations.push(`Independent research matches contain only ${evidenceWords} evidence words. At least 180 source-evidence words are required before Qwen can draft.`)
+      limitations.push(`Independent research matches contain only ${evidenceWords} evidence words. At least 300 source-evidence words are required before Qwen can draft.`)
     }
     // Pack boilerplate never counts toward evidence sufficiency.
     const pack = buildPack(String(item.title || ''), original.toString(), primary, independent, limitations)
