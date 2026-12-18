@@ -6,32 +6,19 @@ export function sanitizePublicArticleBody(value) {
   let body = String(value ?? '').trim()
   if (!body) return ''
 
-  // Only an exact standalone heading is a source section, not an ordinary
-  // sentence such as "Sources close to the negotiations said...".
-  body = body.replace(/(?:<p\b[^>]*>|<h[1-6]\b[^>]*>)\s*(?:<strong\b[^>]*>\s*)?(?:sources?|references|source links)\s*:?[ \t]*(?:<\/strong>\s*)?(?:<\/p>|<\/h[1-6]>)[\s\S]*$/i, '')
-  body = body.replace(/(?:^|\n)[ \t]*(?:#{1,6}[ \t]+)?(?:sources?|references|source links)[ \t]*:?[ \t]*(?:\n|$)[\s\S]*$/i, '')
+  // Explicit editorial reference headings are not part of the reader copy.
+  // Keep ordinary reporting, publisher attribution, disclosure and inline links.
+  const label = '(?:sources?|references|source links|source citations|research sources)'
+  const htmlHeading = new RegExp('(?:<p\\b[^>]*>|<h[1-6]\\b[^>]*>)\\s*(?:<(?:strong|b|em)\\b[^>]*>\\s*)?' + label + '\\s*:?\\s*(?:<\\/(?:strong|b|em)>\\s*)?:?\\s*(?:<\\/p>|<\\/h[1-6]>)[\\s\\S]*$', 'i')
+  const plainHeading = new RegExp('(?:^|\\n)[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?' + label + '[ \\t]*:?[ \\t]*(?:\\*\\*|__)?[ \\t]*:?[ \\t]*(?:\\n|$)[\\s\\S]*$', 'i')
+  body = body.replace(htmlHeading, '').replace(plainHeading, '')
 
-  // Remove standalone AI provenance/verification disclaimers from the reader copy.
-  body = body.replace(
-    /<(?:p|div|em|i)\b[^>]*>\s*(?:<em\b[^>]*>|<i\b[^>]*>)?\s*AI-assisted\s+(?:news\s+)?(?:brief|summary|report)[\s\S]*?<\/(?:em|i)>\s*<\/(?:p|div)>/gi,
-    ''
-  )
-  body = body.replace(
-    /(?:^|\n)\s*AI-assisted\s+(?:news\s+)?(?:brief|summary|report)\b[^\n]*(?:\n|$)/gi,
-    '\n'
-  )
-
-  // Remove legacy source-attribution lines that were appended to draft text.
-  body = body.replace(
-    /(?:<p\b[^>]*>\s*)?Source:\s*[^<\n]*(?:https?:\/\/\S+)[^<\n]*(?:<\/p>)?/gi,
-    ''
-  )
-  // Remove exposed source URLs from visible text, not HTML attributes.
-  // Keep descriptive Markdown link labels and ordinary punctuation.
-  body = body.replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gi, '$1')
-  body = body.split(/(<[^>]*>)/g).map(part => part.startsWith('<') ? part :
-    cleanEditorialNotes(part).replace(/https?:\/\/[^\s<>"']+/gi, match => match.match(/[.,;:!?)]*$/)?.[0] || '')
-  ).join('')
+  // Legacy CMS imports sometimes append one standalone Source: URL paragraph.
+  // Only delete an explicit source line/paragraph with a URL, never an inline claim.
+  body = body.replace(/<p\b[^>]*>\s*(?:<strong>\s*)?(?:Sources?|References|Source links)\s*:\s*(?:<\/strong>\s*)?(?:(?!<\/p>)[\s\S])*?https?:\/\/(?:(?!<\/p>)[\s\S])*?<\/p>\s*$/i, '')
+  body = body.replace(/(?:^|\n)[ \t]*(?:\*\*)?(?:Sources?|References|Source links)\s*:\s*(?:\*\*)?[^\n]*https?:\/\/[^\n]*[ \t]*$/i, '')
+  // Existing private verification-note cleanup; do not drop provenance disclosures.
+  body = body.split(/(<[^>]*>)/g).map(part => part.startsWith('<') ? part : cleanEditorialNotes(part)).join('')
   return body.trim()
 }
 
@@ -77,5 +64,5 @@ function cleanEditorialNotes(text) {
     .replace(/\s+(?:reports this from the original article at|at)\s+https?:\/\/\S+\s*$/i, '.')
 }
 export function publicSummary(value) {
-  return sanitizePublicArticleBody(String(value ?? '').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim()
+  return sanitizePublicArticleBody(value).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()
 }

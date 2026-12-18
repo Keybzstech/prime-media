@@ -5,6 +5,7 @@ import TrackedAdvertisement from './components/TrackedAdvertisement.jsx'
 import DOMPurify from 'dompurify'
 import { sanitizePublicArticleBody, removeDuplicateSummaryLead } from './lib/publicArticleContent.mjs'
 import { articlePath, readArticleRoute, findArticleForRoute } from './lib/publicRoutes.mjs'
+import { selectRelatedArticles } from './lib/relatedArticles.mjs'
 import { buildPublicSeo, safeJsonLd } from './lib/publicSeo.mjs'
 import { formatPublishedDate } from './lib/articlePresentation.mjs'
 import './App.css'
@@ -147,18 +148,12 @@ function ArticleTools({ article }) {
 }
 
 function RelatedStories({ articles = [], current }) {
-  const related = articles
-    .filter(item => item.id !== current?.id)
-    .map(item => ({ item, score: (item.category === current?.category ? 3 : 0) + (item.tags || []).filter(tag => (current?.tags || []).some(value => String(value).toLowerCase() === String(tag).toLowerCase())).length }))
-    .filter(row => row.score > 0)
-    .sort((a, b) => b.score - a.score || new Date(b.item.datePublished || b.item.date || 0) - new Date(a.item.datePublished || a.item.date || 0))
-    .slice(0, 3)
-    .map(row => row.item)
+  const related = selectRelatedArticles(articles, current)
 
   if (!related.length) return null
   return (
     <section className="related-stories" aria-labelledby="related-stories-title">
-      <div className="related-stories-heading"><p className="section-kicker">KEEP READING</p><h2 id="related-stories-title">More stories you may like</h2></div>
+      <div className="related-stories-heading"><h2 id="related-stories-title">Also read</h2></div>
       <div className="related-stories-grid">
         {related.map(item => (
           <a className="related-story-card" key={item.id} href={articlePath(item)}>
@@ -926,8 +921,8 @@ function PublicSite() {
                 <TrackedAdvertisement key={`article-bottom-${ad.id}`} ad={ad} />
               ))}
               {(selected.tags || []).length > 0 && <div className="article-tags" aria-label="Article topics">{selected.tags.map(tag => <span key={tag}>#{tag}</span>)}</div>}
-              <ArticleEngagement key={selected.id} articleId={selected.id} />
               <RelatedStories articles={articles} current={selected} />
+              <ArticleEngagement key={selected.id} articleId={selected.id} />
               <div className="article-navigation">
                 <button disabled={currentIndex <= 0} onClick={() => currentIndex > 0 && open(articles[currentIndex - 1])}>← Previous article</button>
                 <button disabled={currentIndex < 0 || currentIndex >= articles.length - 1} onClick={() => currentIndex >= 0 && currentIndex < articles.length - 1 && open(articles[currentIndex + 1])}>Next article →</button>

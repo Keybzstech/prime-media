@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import { buildPublicSeo, safeJsonLd } from '../src/lib/publicSeo.mjs'
+import { publicSummary } from '../src/lib/publicArticleContent.mjs'
 
 const projectRoot = process.cwd()
 const distDir = path.join(projectRoot, 'dist')
@@ -229,6 +230,7 @@ async function main() {
       dateModified: row.updated_at || ''
     }
 
+    article.summary = publicSummary(article.summary)
     const seo = buildPublicSeo(article, origin)
     const encodedSlug = encodeURIComponent(slug)
     const outputDir = path.join(distDir, 'news', encodedSlug)
