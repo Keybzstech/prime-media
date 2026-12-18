@@ -162,8 +162,8 @@ function queryVariants(title, originalUrl, context = '') {
 }
 
 const genericHeadline = new Set([
-  ...stop, 'police', 'court', 'president', 'governor', 'minister', 'official',
-  'officials', 'getaway', 'bookings', 'scam', 'caution', 'kenyans',
+  ...stop, 'police', 'court', 'congress', 'president', 'governor', 'minister', 'official',
+  'officials', 'getaway', 'bookings', 'scam', 'caution', 'kenyans', 'questions', 'question', 'another', 'analysis', 'explained', 'explainer', 'inside', 'behind', 'live', 'us', 'uk', 'uae', 'eu', 'un',
   'holidaymakers', 'lose', 'thousands', 'announces', 'announced', 'urges',
   'warns', 'warning', 'calls', 'faces', 'face', 'wins', 'winner', 'prize',
   'startup', 'year', 'clash', 'ahead', 'reveals', 'launches', 'introduces',
@@ -211,8 +211,12 @@ function headlineEntityGroups(value) {
       // Split possessive constructions such as "Nvidia's Huang" into two
       // independently matchable subjects, while keeping "Hong Kong" together.
       if (/['’]s$/iu.test(word)) {
-        flush()
-        if (key.length > 2 && !genericHeadline.has(key)) groups.push([key])
+        if (current.length) {
+          current.push(key)
+          flush()
+        } else if (key.length > 2 && !genericHeadline.has(key)) {
+          groups.push([key])
+        }
       } else {
         current.push(key)
       }
@@ -465,6 +469,32 @@ export function scorePhotoRelevance(article, candidateTitle, candidateDescriptio
   return Math.max(MIN_RELEVANCE_SCORE, score)
 }
 
+/**
+ * Topic-only fallback for clearly labelled illustrative photography.
+ * It deliberately requires two distinct article-topic matches, including
+ * at least one match in the candidate's title, so broad keyword overlap
+ * cannot turn an unrelated image into a recommendation.
+ */
+export function scoreIllustrativePhotoRelevance(article, candidateTitle, candidateDescription = '') {
+  const title = typeof article === 'string' ? article : String(article?.title || '')
+  const context = typeof article === 'string' ? '' : [
+    article?.summary, article?.excerpt, article?.sourceExcerpt,
+    article?.source_excerpt, article?.category, article?.tags
+  ].flatMap(value => Array.isArray(value) ? value : [value]).filter(Boolean).join(' ')
+
+  const entities = new Set(headlineEntityGroups(title).flat())
+  const topicTerms = [...tokenSet(title), ...tokenSet(context)]
+    .filter(term => !entities.has(term) && !genericHeadline.has(term) && !queryStop.has(term))
+  const uniqueTopics = [...new Set(topicTerms)]
+  const candidateTitleTokens = tokenSet(candidateTitle)
+  const candidateAll = new Set([...candidateTitleTokens, ...tokenSet(candidateDescription)])
+  const matches = uniqueTopics.filter(term => candidateAll.has(term))
+  const titleMatches = uniqueTopics.filter(term => candidateTitleTokens.has(term))
+
+  if (matches.length < 2 || titleMatches.length < 1) return 0
+  return 2 + titleMatches.length * 3 + matches.length
+}
+
 export function publicHttps(value) {
   try {
     const u = new URL(String(value || '').trim())
@@ -482,6 +512,28 @@ export function licenseLabel(kind, version = '4.0') {
   return [`CC ${kind.toUpperCase()} ${v}`, `https://creativecommons.org/licenses/${kind}/${v}/`]
 }
 
+function normaliseCommonsLicence(rawLabel, rawUrl) {
+  const raw = String(rawLabel || '').trim().toLowerCase()
+  const match = raw.match(/^cc (by|by-sa) (1\.0|2\.0|2\.5|3\.0|4\.0)$/i)
+  const label = raw === 'cc0' || raw === 'cc0 1.0' ? 'CC0 1.0'
+    : raw === 'public domain' || raw === 'pdm' ? 'Public domain'
+    : match ? 'CC ' + match[1].toUpperCase() + ' ' + match[2] : ''
+  if (!label) return { label: '', url: '' }
+  const expected = label === 'Public domain' ? licenseLabel('pdm')[1]
+    : label === 'CC0 1.0' ? licenseLabel('cc0')[1]
+    : licenseLabel(label.match(/^CC (BY|BY-SA)/i)[1].toLowerCase(), label.match(/(1\.0|2\.0|2\.5|3\.0|4\.0)$/)[1])[1]
+  if (!rawUrl && label === 'Public domain') return { label, url: expected }
+  try {
+    const source = new URL(String(rawUrl || ''))
+    const expectedUrl = new URL(expected)
+    if (!['http:', 'https:'].includes(source.protocol) || source.hostname.toLowerCase() !== 'creativecommons.org') return { label, url: '' }
+    const actualPath = source.pathname.replace(/\/+$/, '').toLowerCase()
+    const expectedPath = expectedUrl.pathname.replace(/\/+$/, '').toLowerCase()
+    const cc0Deed = label === 'CC0 1.0' && actualPath === expectedPath + '/deed.en'
+    return actualPath === expectedPath || cc0Deed ? { label, url: expected } : { label, url: '' }
+  } catch { return { label, url: '' } }
+}
+
 export function verifiedLicense(label, url) {
   const raw = String(label || '').trim()
   if (raw === 'Public domain' && !url) return true
@@ -490,17 +542,36 @@ export function verifiedLicense(label, url) {
   return !!expected && publicHttps(url) === expected[1]
 }
 
+function primarySubjectPhotoScore(article, candidateTitle) {
+  const title = typeof article === 'string' ? article : String(article?.title || '')
+  const groups = headlineEntityGroups(title)
+  if (groups.length < 2 || !groups[0]?.length) return 0
+  return containsPhrase(candidateTitle, groups[0].join(' '))
+    ? 5 + groups[0].length * 2
+    : 0
+}
+
 export function candidates(payload, query, article = { title: query }) {
   const tokens = String(query).toLowerCase().split(/\s+/).filter(x => x.length > 2 && !stop.has(x))
   return (payload?.query?.pages || []).flatMap(p => {
     const i = p.imageinfo?.[0], m = i?.extmetadata || {}
     if (!i || !['image/jpeg', 'image/png', 'image/webp'].includes(i.mime)) return []
-    const url = safe(i.url, 'upload.wikimedia.org'), thumb = safe(i.thumburl, 'upload.wikimedia.org'), page = safe(i.descriptionurl, 'commons.wikimedia.org')
+    const url = safe(i.url, 'upload.wikimedia.org'), thumb = safe(i.thumburl, 'thumb.wikimedia.org') || safe(i.thumburl, 'upload.wikimedia.org'), page = safe(i.descriptionurl, 'commons.wikimedia.org')
     if (!url || !thumb || !page || !Number.isFinite(i.width) || !Number.isFinite(i.height)) return []
-    const title = plain(p.title?.replace(/^File:/, '')), description = plain(m.ImageDescription?.value), licence = plain(m.LicenseShortName?.value), author = plain(m.Artist?.value), licenceUrl = publicHttps(m.LicenseUrl?.value)
-    const score = scorePhotoRelevance(article, title, description)
+    const title = plain(p.title?.replace(/^File:/, '')), description = plain(m.ImageDescription?.value)
+    const commonsLicence = normaliseCommonsLicence(m.LicenseShortName?.value, m.LicenseUrl?.value)
+    const licence = commonsLicence.label, author = plain(m.Artist?.value), licenceUrl = commonsLicence.url
+    const directScore = scorePhotoRelevance(article, title, description)
+    // When a headline names several subjects, a photograph of its lead subject
+    // can still be useful as a clearly labelled illustrative image. Require an
+    // exact full-phrase match in the candidate title; never accept loose token overlap.
+    const primarySubjectScore = directScore ? 0 : primarySubjectPhotoScore(article, title)
+    const illustrativeScore = directScore || primarySubjectScore
+      ? 0
+      : scoreIllustrativePhotoRelevance(article, title, description)
+    const score = directScore || primarySubjectScore || illustrativeScore
     if (score < MIN_RELEVANCE_SCORE) return []
-    return [{ id: `commons-${p.pageid}`, title, description, url, thumb, page, width: i.width, height: i.height, licence, author, licenceUrl, score, date: plain(m.DateTimeOriginal?.value), provider: 'Wikimedia Commons', usable: verifiedLicense(licence, licenceUrl) && (licence === 'Public domain' || licence === 'CC0 1.0' || !!author), kind: 'licensed_candidate', requires_review: true }]
+    return [{ id: `commons-${p.pageid}`, title, description, url, thumb, page, width: i.width, height: i.height, licence, author, licenceUrl, score, match_type: directScore ? 'direct' : 'illustrative', date: plain(m.DateTimeOriginal?.value), provider: 'Wikimedia Commons', usable: verifiedLicense(licence, licenceUrl) && (licence === 'Public domain' || licence === 'CC0 1.0' || !!author), kind: 'licensed_candidate', requires_review: true }]
   }).filter(c => c.width >= 800 && c.height >= 400 && c.width * c.height <= 40000000)
 }
 
@@ -516,7 +587,9 @@ export function openverseCandidates(payload, query = '', article = { title: quer
     const title = plain(x.title) || 'Untitled photograph'
     const description = plain(x.description)
     const width = Number(x.width) || 0, height = Number(x.height) || 0
-    const score = scorePhotoRelevance(article, title, description)
+    const directScore = scorePhotoRelevance(article, title, description)
+    const illustrativeScore = directScore ? 0 : scoreIllustrativePhotoRelevance(article, title, description)
+    const score = directScore || illustrativeScore
     if (score < MIN_RELEVANCE_SCORE) return []
     const declaredLicence = publicHttps(x.license_url)
     const fileType = String(x.filetype || '').toLowerCase()
@@ -527,20 +600,20 @@ export function openverseCandidates(payload, query = '', article = { title: quer
 
     if (!url || !page || !supportedImage || width < 800 || height < 400 || width * height > 40000000) return []
     if (!licence || declaredLicence !== licenceUrl || !verifiedLicense(licence, licenceUrl)) return []
-    return [{ id: `openverse-${x.id}`, title, description, url, page, thumb, author, licence, licenceUrl, width, height, score, provider: 'Openverse', usable: licence === 'Public domain' || licence === 'CC0 1.0' || !!author, kind: 'licensed_candidate', requires_review: true }]
+    return [{ id: `openverse-${x.id}`, title, description, url, page, thumb, author, licence, licenceUrl, width, height, score, match_type: directScore ? 'direct' : 'illustrative', provider: 'Openverse', usable: licence === 'Public domain' || licence === 'CC0 1.0' || !!author, kind: 'licensed_candidate', requires_review: true }]
   })
 }
 
-function merge(groups) {
+export function rankPhotoLeads(groups) {
   const seen = new Set()
   return groups.flat().filter(c => c?.usable && c.url && c.page && Number(c.score) >= MIN_RELEVANCE_SCORE)
-    .sort((a, b) => (b.score || 0) - (a.score || 0) || Number(b.width >= 1200) - Number(a.width >= 1200) || b.width - a.width)
+    .sort((a, b) => Number(b.match_type === 'direct') - Number(a.match_type === 'direct') || (b.score || 0) - (a.score || 0) || Number(b.width >= 1200) - Number(a.width >= 1200) || b.width - a.width)
     .filter(c => { if (seen.has(c.url)) return false; seen.add(c.url); return true }).slice(0, 24)
 }
 
 let nextProviderRequestAt = 0
 let providerPacingQueue = Promise.resolve()
-const PROVIDER_REQUEST_INTERVAL_MS = 5000
+const PROVIDER_REQUEST_INTERVAL_MS = 15000
 // Per warm worker and transport. Separate catalogues never block one another.
 const pauses = new WeakMap()
 export function providerReady(provider, transport = fetch, now = Date.now()) {
@@ -555,12 +628,30 @@ export function deferProvider(provider, transport = fetch, delay = 60000, now = 
 export function checkProvider(provider, transport = fetch) {
   if (!providerReady(provider, transport)) throw Error(provider + ' cooling down after overload')
 }
-export function checkCatalogue(payload, provider, transport = fetch) {
-  const error = payload?.error
-  if (error && /too.busy|maxlag|ratelimit|overload/i.test([error.code,error.info].join(' '))) deferProvider(provider, transport)
-  if (error || !payload || (provider === 'Openverse' ? !Array.isArray(payload.results) :
-    !(Array.isArray(payload.query?.pages) || (payload.batchcomplete === true && !payload.query)))) {
-    throw Error(provider + ' invalid search response or API error')
+// Covers both Action API errors and REST problem details (including HTTP 500
+// cirrussearch-too-busy-error), not just status 429/503.
+export function cataloguePayloadError(payload) {
+  if (!payload || typeof payload !== 'object') return ''
+  const errors = payload.error || payload.detail || payload.message ||
+    (payload.errorKey || payload['error-keys'] ? {
+      errorKey: payload.errorKey, errorKeys: payload['error-keys'],
+      translations: payload.messageTranslations
+    } : '')
+  return typeof errors === 'string' ? errors.slice(0, 1000)
+    : errors ? JSON.stringify(errors).slice(0, 1000) : ''
+}
+export function isCatalogueOverload(message) {
+  return /overloaded|rate.?limit|too many requests|429|quota|maxlag|too[ ._-]*busy|temporarily unavailable/i.test(String(message || ''))
+}
+export function checkCatalogue(payload, provider, transport = fetch, retryAfter = null) {
+  const error = cataloguePayloadError(payload)
+  if (error) {
+    const delay = retryAfterMs(retryAfter) ?? (isCatalogueOverload(error) ? 60000 : 30000)
+    deferProvider(provider, transport, delay)
+  }
+  if (!payload || (provider === 'Openverse' ? !Array.isArray(payload.results) :
+    !(Array.isArray(payload.pages) || Array.isArray(payload.query?.pages) || (payload.batchcomplete === true && !payload.query)))) {
+    throw Error(provider + ' invalid search response')
   }
 }
 
@@ -597,7 +688,7 @@ async function fetchProviderJson(url, provider, fetcher) {
       res = await fetcher(url, {
         redirect: 'error',
         signal: AbortSignal.timeout(20000),
-        headers: { Accept: 'application/json', 'User-Agent': 'PrimeMediaNewsroom/2.1 (editorial photo discovery)' }
+        headers: { Accept: 'application/json', 'User-Agent': 'PrimeMediaNewsroom/2.2 (https://the-prime-media.netlify.app; Prime Media newsroom photo discovery)' }
       })
     } catch (error) {
       lastError = error
@@ -609,11 +700,14 @@ async function fetchProviderJson(url, provider, fetcher) {
     }
     if (res.ok) {
       const payload = await res.json()
-      checkCatalogue(payload, provider, fetcher)
+      checkCatalogue(payload, provider, fetcher, res.headers.get('retry-after'))
       return payload
     }
     const wait = retryAfterMs(res.headers.get('retry-after'))
-    if (res.status === 429 || res.status === 503 || wait !== null) {
+    const overloadPayload = res.status >= 500
+      ? await res.clone().json().catch(() => null) : null
+    if (res.status === 429 || res.status === 503 || wait !== null ||
+        isCatalogueOverload(cataloguePayloadError(overloadPayload))) {
       await res.body?.cancel?.().catch(() => undefined)
       deferProvider(provider, fetcher, wait)
     }
@@ -628,11 +722,47 @@ async function fetchProviderJson(url, provider, fetcher) {
   throw lastError || Error(`${provider} request failed`)
 }
 
+export function commonsSearchPageIds(searchPayload) {
+  return (Array.isArray(searchPayload?.pages) ? searchPayload?.pages : [])
+    .filter(page => Number.isInteger(Number(page?.id)) &&
+      String(page?.title || '').startsWith('File:') &&
+      // Thumbnail MIME is optional on REST search results. The file extension
+      // restricts the metadata request; authoritative imageinfo.mime validates it.
+      /\.(?:jpe?g|png|webp)$/i.test(String(page?.title || '')) &&
+      (!page.thumbnail?.mimetype || String(page.thumbnail.mimetype).toLowerCase().startsWith('image/')))
+    .map(page => String(page.id))
+    .slice(0, 25)
+}
+
 // Provider wrapper retains the searchCommons(value, fetcher) and searchOpenverse(value, fetcher) call contracts; article context is an additive third argument.
 async function searchCommons(query, fetcher, article) {
-  const params = new URLSearchParams({ action: 'query', generator: 'search', gsrsearch: query, gsrnamespace: '6', gsrlimit: '32', prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '500', iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl|ImageDescription|DateTimeOriginal', format: 'json', formatversion: '2' })
-  const payload = await fetchProviderJson('https://commons.wikimedia.org/w/api.php?' + params, 'Wikimedia Commons', fetcher)
-  if (payload.error) throw Error(payload.error.info || 'Commons API error')
+  // Use Commons' REST search endpoint for candidate discovery. The Action API
+  // generator=search endpoint can return cirrussearch-too-busy-error during
+  // load; REST search/page has been tested as a lighter alternative. Fetch
+  // authoritative file URLs, dimensions and licence metadata by page ID next.
+  const searchParams = new URLSearchParams({ q: query, limit: '32' })
+  const searchPayload = await fetchProviderJson(
+    'https://commons.wikimedia.org/w/rest.php/v1/search/page?' + searchParams,
+    'Wikimedia Commons', fetcher
+  )
+  const pageIds = commonsSearchPageIds(searchPayload)
+  if (!pageIds.length) return []
+
+  const infoParams = new URLSearchParams({
+    action: 'query',
+    pageids: pageIds.join('|'),
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime|extmetadata',
+    iiurlwidth: '1200',
+    iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl|ImageDescription|DateTimeOriginal',
+    maxlag: '5',
+    format: 'json',
+    formatversion: '2'
+  })
+  const payload = await fetchProviderJson(
+    'https://commons.wikimedia.org/w/api.php?' + infoParams,
+    'Wikimedia Commons', fetcher
+  )
   return candidates(payload, query, article || { title: query })
 }
 
@@ -642,8 +772,7 @@ async function searchOpenverse(query, fetcher, article) {
   return openverseCandidates(payload, query, article || { title: query })
 }
 
-// Discovery returns candidate metadata only. Editors still select/import the image;
-// no third-party image is silently copied into public storage or attached to an article.
+// Discovery returns licensed candidates; the worker independently verifies, imports and attaches one to an unpublished draft. Editors retain final approval.
 async function searchWithFallback(search, queries) {
   const attempts = []
   let rows = []
@@ -680,7 +809,39 @@ export function photoDiscoveryStatus(leads, providerStatus) {
     : 'unavailable'
 }
 
-export async function discoverPhotoLeads(input, fetcher = fetch) {
+export const PHOTO_PROVIDERS = Object.freeze(['Wikimedia Commons', 'Openverse'])
+export const PHOTO_DISCOVERY_RETRY_MS = 30 * 60 * 1000
+export const PHOTO_NO_MATCH_RETRY_MS = 6 * 60 * 60 * 1000
+
+// Database state is authoritative; an absent row means no recorded cooldown.
+// Do not send any catalogue requests for a provider with an active cooldown.
+export function availablePhotoProviders(states, now = Date.now()) {
+  const byName = new Map((states || []).map(row => [row.provider, row]))
+  return PHOTO_PROVIDERS.filter(name => {
+    const until = byName.get(name)?.cooldown_until
+    if (!until) return true
+    const timestamp = Date.parse(until)
+    return Number.isFinite(timestamp) && timestamp <= now
+  })
+}
+
+// A provider failure can be retried sooner than a successful no-match search.
+// On a short recovery retry, don't re-query the catalogue that already worked.
+export function photoRecoveryProviders(ready, discovery, attemptedAt, now = Date.now()) {
+  const previous = Date.parse(attemptedAt || '')
+  if (!Number.isFinite(previous) || now - previous >= PHOTO_NO_MATCH_RETRY_MS) return [...ready]
+  if (now - previous < PHOTO_DISCOVERY_RETRY_MS || discovery?.status !== 'unavailable') return []
+  return ready.filter(name => discovery?.providers?.[name]?.status === 'unavailable')
+}
+
+export function oldestPhotoRow(rows) {
+  return [...new Map((rows || []).map(row => [row.id, row])).values()].sort((a, b) => {
+    const timestamp = row => Date.parse(row.photo_discovery_attempted_at || '') || 0
+    return timestamp(a) - timestamp(b) || String(a.id).localeCompare(String(b.id))
+  })[0] || null
+}
+
+export async function discoverPhotoLeads(input, fetcher = fetch, options = {}) {
   const item = typeof input === 'string' ? { title: input } : (input || {})
   const title = String(item.title || '')
   const originalUrl = String(item.originalUrl || item.original_url || '')
@@ -707,13 +868,23 @@ export async function discoverPhotoLeads(input, fetcher = fetch) {
   // other from returning usable candidates. fetchProviderJson uses a shared
   // request pacer, so Promise.allSettled does not create an outbound burst.
   const providerResults = await Promise.allSettled(
-    providerTasks.map(provider => provider.search())
+    providerTasks.map(provider =>
+      !Array.isArray(options.providerNames) || options.providerNames.includes(provider.name)
+        ? provider.search()
+        : Promise.resolve({ skipped: true }))
   )
 
   for (let index = 0; index < providerTasks.length; index += 1) {
     const name = providerTasks[index].name
     const outcome = providerResults[index]
-    if (outcome.status === 'fulfilled') {
+    if (outcome.status === 'fulfilled' && outcome.value.skipped) {
+      const previous = options.previousProviders?.[name]
+      // Preserve a recent successful no-match when only a failed provider is
+      // recovering. Never mark a skipped, unavailable provider as successful.
+      providerStatus[name] = previous?.status === 'success'
+        ? previous
+        : { status: 'unavailable', error: 'Provider cooldown or recovery deferred by scheduler.' }
+    } else if (outcome.status === 'fulfilled') {
       groups.push(outcome.value.rows)
       providerStatus[name] = {
         status: 'success',
@@ -727,7 +898,7 @@ export async function discoverPhotoLeads(input, fetcher = fetch) {
       }
     }
   }
-  const leads = merge(groups)
+  const leads = rankPhotoLeads(groups)
   return {
     status: photoDiscoveryStatus(leads, providerStatus),
     query,
@@ -737,3 +908,5 @@ export async function discoverPhotoLeads(input, fetcher = fetch) {
     requires_editor_selection: true
   }
 }
+
+

@@ -6,9 +6,10 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { parseHTML } from 'npm:linkedom@0.18.12'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
-import { discoveryQuery, filterDiscoveryLeads, rssEvidenceReady, selectResearchEvidence, authorizedDiscoveryTargets } from '../_shared/freeResearch.mjs'
+import { discoveryQuery, filterDiscoveryLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed } from '../_shared/freeResearch.mjs'
 
-import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence } from '../_shared/researchEligibility.mjs'
+import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount } from '../_shared/researchEligibility.mjs'
+import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT } from '../_shared/fullArticleExtraction.mjs'
 
 type Row = Record<string, unknown>
 type NewsSource = {
@@ -17,8 +18,8 @@ type NewsSource = {
 }
 type FeedStory = { title: string; url: string; excerpt: string; published_at: string; image_candidate?: string }
 type ResearchSource = {
-  source_id?: string; publisher: string; domain: string; title: string; url: string; published_at: string;
-  evidence_type: 'authorized_article_text' | 'approved_rss_excerpt' | 'tavily_search_summary'; text: string; matching_terms: string[]
+  source_id?: string; publisher: string; domain: string; title: string; url: string; published_at: string; author?: string;
+  evidence_type: 'authorized_article_text' | 'approved_rss_excerpt' | 'tavily_search_summary'; text: string; matching_terms: string[]; capture_status?: string; paragraph_count?: number; captured_paragraphs?: number
 }
 
 function allowedOrigins(): string[] {
@@ -150,7 +151,7 @@ async function readLimited(res: Response, limitBytes = MAX_BYTES): Promise<strin
   for (const part of chunks) { all.set(part, p); p += part.length }
   return new TextDecoder().decode(all)
 }
-function cleanArticle(html: string) {
+function cleanArticle(html: string, pageUrl: URL) {
   type ResearchDomNode = {
     querySelector(selector: string): ResearchDomNode | null
     querySelectorAll(selector: string): Iterable<ResearchDomNode>
@@ -162,31 +163,60 @@ function cleanArticle(html: string) {
   const { document } = parseHTML(html) as unknown as {
     document: ResearchDomNode
   }
-  for (const el of document.querySelectorAll('script,style,noscript,nav,footer,aside,form,iframe,svg,button,figure,figcaption,[aria-label="advertisement"],.advertisement,.ads,.related,.related-posts,.share-buttons,.newsletter,.cookie-banner')) el.remove()
-  const title = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || document.querySelector('h1')?.textContent?.trim() || ''
-  const author = document.querySelector('meta[name="author"]')?.getAttribute('content') || ''
-  const published = document.querySelector('meta[property="article:published_time"]')?.getAttribute('content') || document.querySelector('time[datetime]')?.getAttribute('datetime') || ''
-  const image = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''
-  const main = document.querySelector('article [itemprop="articleBody"], [itemprop="articleBody"], article, main article, main, .article-body, .story-body, .entry-content')
-  if (!main) throw new Error('Publisher article body was not identified')
-  const paragraphs: string[] = []
-  for (const el of main.querySelectorAll('p,h2,h3,blockquote')) {
-    const t = (el.textContent || '').replace(/\s+/g, ' ').trim()
-    if (t.length < 35 || /^(also read|read more|related stories|advertisement|subscribe|share this)/i.test(t)) continue
-    paragraphs.push(t)
+  if (accessRestricted(document, pageUrl.href)) throw new Error('Publisher marks individual article as restricted; no body extracted')
+  const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute('href')
+  if (canonical && !sameArticlePage(canonical,pageUrl.href)) throw new Error('Publisher canonical URL does not match retrieved individual article')
+  const isMongabay = isMongabayArticle(pageUrl.href)
+  const isSciDev = requiresArticleLicense(pageUrl.href) && !isMongabay
+  const mongabayAuthor = isMongabay ? Array.from(document.querySelectorAll('.single-article-meta .bylines a[href*="/by/"]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') : ''
+  if (isMongabay) {
+    const article = document.querySelector('article.post.type-post.status-publish')
+    const section = document.querySelector('meta[property="article:section"]')?.getAttribute('content')
+    const license = document.querySelector('a[href="https://news.mongabay.com/copyright/creative-commons/"]')?.getAttribute('href')
+    if (!article || !canonical || !mongabayArticleAllowed(section,mongabayAuthor,license,article.textContent,article.getAttribute('class'))) throw new Error('Mongabay individual news article rights or byline could not be established')
+    for (const el of article.querySelectorAll('.bulletpoints-wrapper,#single-article-footer,#single-article-tags,#cite-article,.about-editor-translator,[data-spotim-module]')) el.remove()
   }
-  const cleaned = [...new Set(paragraphs)].join('\n\n').slice(0, 7000)
-  const count = cleaned.trim() ? cleaned.trim().split(/\s+/).length : 0
-  return { cleaned, words: count, title: String(title).slice(0, 350), author: String(author).slice(0, 160), published_at: String(published).slice(0, 80), image_candidate: String(image).slice(0, 2048) }
+  if (isSciDev && (!sourceResearchUrlAllowed(pageUrl.href) || !Array.from(document.querySelectorAll('.republish-popup section.body')).some(el => hasSciDevArticleLicense(el.textContent)))) throw new Error('Article-specific text republication authorization could not be established')
+  const structuredDate = structuredPublicationDate(Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(el => el.textContent || ''), pageUrl.href)
+  for (const el of document.querySelectorAll('script,style,noscript,nav,footer,aside,form,iframe,svg,button,figure,figcaption,[hidden],[aria-hidden="true"],[style*="display:none"],[style*="display: none"],[style*="visibility:hidden"],[style*="visibility: hidden"],[aria-label="advertisement"],.advertisement,.ads,.related,.related-posts,.share-buttons,.newsletter,.cookie-banner,.republish-popup,.comments,.comment-list,.author-bio,.social-share,.article-footer')) el.remove()
+  const title = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || document.querySelector('h1')?.textContent?.trim() || ''
+  const author = mongabayAuthor || document.querySelector('meta[name="author"]')?.getAttribute('content') || (isSciDev ? Array.from(document.querySelectorAll('h4 a[href*="/author."]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') : '') || Array.from(document.querySelectorAll('article [rel="author"], .byline [rel="author"], .author-name, .post-header-credit a[rel="author"]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') || ''
+  if (isSciDev && !author) throw new Error('Article author required for attribution')
+  const published = document.querySelector('meta[property="article:published_time"]')?.getAttribute('content') || structuredDate || document.querySelector('time[datetime]')?.getAttribute('datetime') || ''
+  const image = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''
+  const body = selectArticleBody(document,isSciDev,ARTICLE_BODY_LIMIT,hostKey(pageUrl))
+  if (!title.trim()) throw new Error('Publisher article title is missing')
+  return {...body,title:String(title).slice(0,350),author:String(author).slice(0,160),published_at:String(published).slice(0,80),image_candidate:String(image).slice(0,2048)}
 }
-async function fetchPublicHtml(url: URL): Promise<string> {
-  if (!await publiclyResolved(url.hostname)) throw new Error('Destination could not be validated as public')
-  const res = await fetch(url.toString(), { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000), headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'ThePrimeMediaResearchBot/1.0 (authorized editorial research)' } })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  if (!(res.headers.get('content-type') || '').toLowerCase().includes('text/html')) throw new Error('Response was not HTML')
-  const len = Number(res.headers.get('content-length') || 0)
-  if (len > MAX_BYTES) throw new Error('Page exceeds size limit')
-  return await readLimited(res)
+async function fetchPublicHtml(url: URL) {
+  const signal = AbortSignal.timeout(12000)
+  let target = url
+  for (let hop=0; hop<=2; hop++) {
+    if (!permittedUrl(target.href) || !sourceResearchUrlAllowed(target.href) || !await publiclyResolved(target.hostname)) throw new Error('Destination could not be validated as an approved public article')
+    const res = await fetch(target.toString(), { method:'GET',redirect:'manual',signal,headers:{Accept:'text/html,application/xhtml+xml','User-Agent':'ThePrimeMediaResearchBot/1.0 (authorized editorial research)'} })
+    if ([301,302,303,307,308].includes(res.status)) {
+      const location = res.headers.get('Location')
+      await res.body?.cancel().catch(()=>{})
+      const next=location ? approvedRedirect(target.href,location) : null
+      if (!next || hop===2) throw new Error('Publisher redirect rejected (cross-host or redirect limit)')
+      target=next
+      continue
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!(res.headers.get('content-type') || '').toLowerCase().includes('text/html')) throw new Error('Response was not HTML')
+    const len=Number(res.headers.get('content-length')||0)
+    if(len>MAX_BYTES)throw new Error('Page exceeds size limit')
+    return {html:await readLimited(res),url:target}
+  }
+  throw new Error('Publisher redirect limit reached')
+}
+// Central guard: all independent and primary page extraction must match the
+// explicitly authorized publisher. Search URLs alone are not authorization.
+async function fetchCleanArticle(url: URL, source: NewsSource | Row) {
+  const homepage=permittedUrl(source.source_homepage)
+  if(!canExtractResearchText(source) || !homepage || hostKey(homepage)!==hostKey(url) || !sourceResearchUrlAllowed(url.href))throw new Error('Individual article extraction not authorized')
+  const page=await fetchPublicHtml(url)
+  return cleanArticle(page.html,page.url)
 }
 
 async function independentResearch(db: ReturnType<typeof createClient<any>>, item: Row, originalHost: string, limitations: string[]): Promise<ResearchSource[]> {
@@ -211,7 +241,7 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
       const found: Array<{ source: NewsSource; story: FeedStory; matched: string[]; score: number; domain: string }> = []
       for (const story of parseFeed(xml).slice(0, 80)) {
         const articleUrl = permittedUrl(story.url)
-        if (!articleUrl || hostKey(articleUrl) !== hostKey(homepage)) continue
+        if (!articleUrl || hostKey(articleUrl) !== hostKey(homepage) || !sourceResearchUrlAllowed(articleUrl.href)) continue
         const fit = relevance(story.title, story.excerpt, storyTerms)
         const minMatches = storyTerms.length <= 3 ? 1 : 2
         if (fit.matched.length >= minMatches && fit.score >= 0.25) found.push({ source, story: { ...story, url: articleUrl.toString() }, matched: fit.matched, score: fit.score, domain })
@@ -232,37 +262,51 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
   if (Number.isFinite(eventTime) && titleTerms.length >= 3 && eligibleSources.length) {
     const start = new Date(eventTime - 3 * 86400000).toISOString()
     const end = new Date(Math.min(Date.now(), eventTime + 3 * 86400000)).toISOString()
-    const { data: history, error: historyError } = await db.from('newsroom_ingestion_queue')
-      .select('id,source_id,title,source_excerpt,original_url,source_published_at')
-      .in('source_id', eligibleSources.map(source => source.id))
-      .neq('id', String(item.id))
-      .gte('source_published_at', start).lte('source_published_at', end)
-      .order('source_published_at', { ascending: false }).limit(500)
-    if (historyError) limitations.push('Historical RSS lookup failed; live feed results retained.')
-    else for (const row of history || []) {
+    // Search both sides of the event, with a dedicated lane for each authorized
+    // full-article publisher. A high-volume feed must not crowd out smaller desks.
+    const pivot = new Date(eventTime).toISOString()
+    const fields = 'id,source_id,title,source_excerpt,original_url,source_published_at'
+    const lookup = async (ids: string[], before: boolean, limit: number) => {
+      let q = db.from('newsroom_ingestion_queue').select(fields).in('source_id',ids).neq('id',String(item.id)).gte('source_published_at',start).lte('source_published_at',end)
+      q = before ? q.lte('source_published_at',pivot) : q.gt('source_published_at',pivot)
+      return await q.order('source_published_at',{ascending:!before}).order('id').limit(limit)
+    }
+    const allIds=eligibleSources.map(source=>source.id)
+    const laneSources=eligibleSources.filter(source=>canExtractResearchText(source)).slice(0,8)
+    const lanes = await Promise.all([lookup(allIds,true,250),lookup(allIds,false,250),...laneSources.flatMap(source=>[lookup([source.id],true,40),lookup([source.id],false,40)])])
+    const byRowId = new Map<string,Row>()
+    for(const lane of lanes) {
+      if(lane.error) continue
+      for(const row of lane.data||[]) byRowId.set(String(row.id),row)
+    }
+    const history=[...byRowId.values()]
+    if(lanes.some(lane=>lane.error)) limitations.push('Some historical RSS lookup lanes failed; successful results retained.')
+    for (const row of history) {
       const source = byId.get(String(row.source_id))
       const homepage = permittedUrl(source?.source_homepage)
       const articleUrl = permittedUrl(row.original_url)
       if (!source || !homepage || !articleUrl) continue
       const domain = publisherKey(hostKey(homepage))
-      if (domain === publisherKey(originalHost) || hostKey(articleUrl) !== hostKey(homepage)) continue
+      if (domain === publisherKey(originalHost) || hostKey(articleUrl) !== hostKey(homepage) || !sourceResearchUrlAllowed(articleUrl.href)) continue
       const title = textOf(row.title, 350)
       const excerpt = textOf(row.source_excerpt, 1800)
-      if (excerpt.split(/\s+/).length < 25 || nearDuplicateEvidence(excerpt, String(item.source_excerpt || ''))) continue
+      if (!mayExamineArticleCandidate(source, excerpt) || nearDuplicateEvidence(excerpt, String(item.source_excerpt || ''))) continue
       const fit = relevance(title, excerpt, storyTerms)
       const titleFit = relevance(title, '', titleTerms)
       if (fit.matched.length < 3 || fit.score < 0.45 || titleFit.matched.length < 2 || titleFit.score < 0.5) continue
       matches.push({ source, story: { title, excerpt, url: articleUrl.toString(), published_at: String(row.source_published_at) }, matched: fit.matched, score: fit.score, domain })
       historicalMatches++
     }
-    limitations.push(`Historical RSS lookup: ${history?.length || 0} records examined, ${historicalMatches} candidate matches before deduplication.`)
+    limitations.push(`Historical RSS lookup: ${history.length} unique records examined across both event-date directions and ${laneSources.length} authorized publisher lanes; ${historicalMatches} candidate matches before deduplication.`)
   } else limitations.push('Historical RSS lookup skipped: dated headline and approved alternative sources are required.')
-  matches.sort((a, b) => b.score - a.score)
+  // A rights-authorized full article can supply far more usable evidence than a short RSS summary.
+  // Prefer those candidates before filling the bounded per-publisher selection with excerpts.
+  matches.sort((a, b) => evidenceCandidatePriority(b.source) - evidenceCandidatePriority(a.source) || b.score - a.score || evidenceWordCount(b.story.excerpt) - evidenceWordCount(a.story.excerpt))
   const picked: typeof matches = []; const domains = new Set<string>()
   let possibleSyndicationCount = 0
   for (const candidate of matches) {
     if (domains.has(candidate.domain)) continue
-    if (candidate.story.excerpt.trim().split(/\s+/).length < 25) continue
+    if (!mayExamineArticleCandidate(candidate.source, candidate.story.excerpt)) continue
     if (nearDuplicateEvidence(candidate.story.excerpt, String(item.source_excerpt || ''))) continue
     const storyDate = Date.parse(candidate.story.published_at)
     if (Number.isFinite(eventTime) && (!Number.isFinite(storyDate) || Math.abs(storyDate - eventTime) > 3 * 86400000)) continue
@@ -279,6 +323,10 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
   const results = await Promise.all(picked.map(async match => {
     let evidenceType: ResearchSource['evidence_type'] = 'approved_rss_excerpt'
     let evidenceText = match.story.excerpt || ''
+    let evidencePublishedAt = match.story.published_at
+    let evidenceTitle = match.story.title
+    let evidenceAuthor = ''
+    let bodyMetadata: {capture_status?:string,paragraph_count?:number,captured_paragraphs?:number} = {}
     // Full article text is fetched only where the source administrator has separately documented
     // ARTICLE_RESEARCH_APPROVED. This marker must reflect actual terms/licence review.
     if (canExtractResearchText(match.source)) {
@@ -286,22 +334,29 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
         const pageUrl = permittedUrl(match.story.url)
         const homepage = permittedUrl(match.source.source_homepage)
         if (pageUrl && homepage && hostKey(pageUrl) === hostKey(homepage)) {
-          const page = cleanArticle(await fetchPublicHtml(pageUrl))
+          const page = await fetchCleanArticle(pageUrl,match.source)
           const pageDate = Date.parse(page.published_at)
           const eventDate = Date.parse(String(item.source_published_at || ''))
           const fit = relevance(page.title, '', words(String(item.title || '')))
-          if (page.words >= 95 && page.cleaned.length >= 500 && Number.isFinite(pageDate) && Number.isFinite(eventDate) && Math.abs(pageDate-eventDate) <= 3*86400000 && fit.matched.length >= 2 && fit.score >= 0.5) {
-            evidenceType = 'authorized_article_text'; evidenceText = page.cleaned.slice(0, 5000)
+          if (page.words >= 95 && page.cleaned.length >= 500 && Number.isFinite(pageDate) && Number.isFinite(eventDate) && Math.abs(pageDate-eventDate) <= 3*86400000 && fit.matched.length >= 2 && fit.score >= 0.5 && !nearDuplicateEvidence(page.cleaned, String(item.source_excerpt || ''))) {
+            evidenceType = 'authorized_article_text'; evidenceText = page.cleaned
+            bodyMetadata = {capture_status:page.capture_status,paragraph_count:page.paragraph_count,captured_paragraphs:page.captured_paragraphs}
+            evidencePublishedAt = new Date(pageDate).toISOString(); evidenceTitle = page.title; evidenceAuthor = page.author
           }
         }
       } catch (err) {
         console.warn('Authorized partner article extraction unavailable:', match.source.name, err instanceof Error ? err.message : 'extraction error')
       }
     }
-    return { source_id: match.source.id, publisher: match.source.name, domain: match.domain, title: match.story.title, url: match.story.url,
-      published_at: match.story.published_at, evidence_type: evidenceType, text: evidenceText.slice(0, evidenceType === 'authorized_article_text' ? 5000 : 1800), matching_terms: match.matched }
+    // Short lead summaries are not evidence unless the authorized article actually passed extraction.
+    if (requiresArticleLicense(match.story.url) && evidenceType !== 'authorized_article_text') return null
+    if (evidenceWordCount(evidenceText) < 25) return null
+    return { source_id: match.source.id, publisher: match.source.name, domain: match.domain, title: evidenceTitle, url: match.story.url,
+      published_at: evidencePublishedAt, author: evidenceAuthor || undefined, evidence_type: evidenceType, text: evidenceType === 'authorized_article_text' ? evidenceText : evidenceText.slice(0,1800), matching_terms: match.matched,...bodyMetadata }
   }))
-  return results
+  const usable = results.filter((result): result is NonNullable<typeof result> => result !== null)
+  limitations.push(`Authorized extraction candidates: ${picked.filter(match => canExtractResearchText(match.source)).length}; accepted article references: ${usable.filter(result => result.evidence_type === 'authorized_article_text').length}.`)
+  return usable
 }
 // Free discovery is metadata-only. Never follow aggregator redirects or fetch
 // unapproved publisher text. The returned leads are excluded from evidence gates.
@@ -354,13 +409,13 @@ async function discoveryEvidence(db: ReturnType<typeof createClient<any>>, item:
   const results=await Promise.all(targets.map(async ({lead,source,url})=>{
     try {
       const pageUrl=permittedUrl(url)
-      if(!pageUrl || !canExtractResearchText(source))return null
-      const page=cleanArticle(await fetchPublicHtml(pageUrl))
+      if(!pageUrl || !canExtractResearchText(source) || !sourceResearchUrlAllowed(pageUrl.href))return null
+      const page=await fetchCleanArticle(pageUrl,source)
       const fit=relevance(page.title,'',titleTerms)
       const published=Date.parse(page.published_at), event=Date.parse(String(item.source_published_at || ''))
       if(!Number.isFinite(published) || !Number.isFinite(event) || Math.abs(published-event)>3*86400000)return null
       if(page.words<95 || page.cleaned.length<500 || fit.matched.length<2 || fit.score<0.5 || nearDuplicateEvidence(page.cleaned,String(item.source_excerpt||'')))return null
-      return {source_id:source.id,publisher:source.name,domain:publisherKey(hostKey(pageUrl)),title:page.title,url:pageUrl.toString(),published_at:new Date(published).toISOString(),evidence_type:'authorized_article_text' as const,text:page.cleaned.slice(0,5000),matching_terms:fit.matched}
+      return {source_id:source.id,publisher:source.name,domain:publisherKey(hostKey(pageUrl)),title:page.title,url:pageUrl.toString(),published_at:new Date(published).toISOString(),author:page.author || undefined,evidence_type:'authorized_article_text' as const,text:page.cleaned,matching_terms:fit.matched,capture_status:page.capture_status,paragraph_count:page.paragraph_count,captured_paragraphs:page.captured_paragraphs}
     }catch {return null}
   }))
   const accepted=results.filter((x): x is NonNullable<typeof x> => x!==null)
@@ -432,8 +487,8 @@ function buildPack(headline: string, originalUrl: string, primary: ReturnType<ty
     '',
     'IMPORTANT: Treat the following as attributed source evidence, not verified truth. Do not merge allegations into facts. Compare dates, names, figures and event details. If sources conflict or evidence is thin, state the uncertainty and hold the story for an editor.',
   ]
-  if (primary?.cleaned) parts.push('', 'PRIMARY PUBLISHER REFERENCE', `Title: ${primary.title || headline}`, `Article words: ${primary.words}`, `Text:\n${primary.cleaned}`)
-  sources.forEach((s, i) => parts.push('', `INDEPENDENT SOURCE ${i + 1}`, `Publisher: ${s.publisher}`, `Domain: ${s.domain}`, `Headline: ${s.title}`, `Published: ${s.published_at || 'Not supplied by feed; verify'}`, `URL: ${s.url}`, `Evidence type: ${s.evidence_type}`, `Matched story terms: ${s.matching_terms.join(', ')}`, `Source material:\n${s.text}`))
+  if (primary?.cleaned) parts.push('', 'PRIMARY PUBLISHER REFERENCE', `Title: ${primary.title || headline}`, `Author: ${primary.author || 'Not supplied; verify'}`, `Article words: ${primary.words}`, `Text:\n${primary.cleaned}`)
+  sources.forEach((s, i) => parts.push('', `INDEPENDENT SOURCE ${i + 1}`, `Publisher: ${s.publisher}`, `Domain: ${s.domain}`, `Headline: ${s.title}`, `Author: ${s.author || 'Not supplied; verify'}`, `Published: ${s.published_at || 'Not supplied by feed; verify'}`, `URL: ${s.url}`, `Evidence type: ${s.evidence_type}`, `Matched story terms: ${s.matching_terms.join(', ')}`, `Source material:\n${s.text}`))
   parts.push('', 'EDITORIAL CHECKS', ...limitations.map(x => `- ${x}`), '- Confirm each material claim against a primary document or direct authority where possible.', '- Do not describe outlets as independent corroboration if the reports appear syndicated or derive from the same source.', '- Do not reproduce source wording; write original copy based on verified facts and attribute the reporting.', '- Image URLs and image candidates are not proof of permission to reuse photographs.')
   return parts.join('\n')
 }
@@ -484,16 +539,25 @@ Deno.serve(async req => {
       : { data: null, error: null }
     if (sourceError) throw sourceError
     if (!source || !approvedResearchPublisher(source)) return reply(origin, 403, { error: 'Source must remain approved and enabled' })
+    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'23-authorized-full-article-capture-publisher-layout',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
     const approvedPrimary = Boolean(source?.enabled && source.usage_permission === 'approved' && canExtractResearchText(source))
     const homepage = permittedUrl(source?.source_homepage)
     if (approvedPrimary && homepage && hostKey(original) === hostKey(homepage)) {
       try {
-        primary = cleanArticle(await fetchPublicHtml(original))
+        primary = await fetchCleanArticle(original,source)
+        const fit = relevance(primary.title,'',words(String(item.title||'')))
+        const pageDate=Date.parse(primary.published_at), feedDate=Date.parse(String(item.source_published_at||''))
+        const sameHeadline = primary.title.trim().toLowerCase() === String(item.title||'').trim().toLowerCase()
+        if (!sameHeadline && (fit.matched.length<2 || fit.score<0.5)) throw new Error('Retrieved article headline does not match the queue story')
+        if (Number.isFinite(pageDate) && Number.isFinite(feedDate) && Math.abs(pageDate-feedDate)>3*86400000) throw new Error('Retrieved article date does not match the queue story')
+        if (primary.capture_status !== 'visible_body_captured') limitations.push('Primary article body capture limited: '+primary.capture_status+'.')
+        if (!Number.isFinite(pageDate)) limitations.push('Publisher publication date missing; verify date against the original article.')
         if (primary.words < 95 || primary.cleaned.length < 500) {
           limitations.push('The original publisher page did not provide at least 95 clean words and 500 characters; its extracted text is retained only as a limited reference.')
           primary = null
         }
       } catch (err) {
+        primary = null
         limitations.push(`Original publisher extraction unavailable: ${err instanceof Error ? err.message : 'request failed'}. Independent research fallback was attempted.`)
       }
     } else {
@@ -515,7 +579,7 @@ Deno.serve(async req => {
     }
     let webCount = 0
     let web: ResearchSource[] = []
-    if (payload.allow_paid_research === true && payload.free_only !== true && (!scheduled || Deno.env.get('PRIME_MEDIA_SCHEDULED_WEB_RESEARCH') === 'true') && (independent.length < 2 || independent.reduce((sum, x) => sum + (x.text.trim() ? x.text.trim().split(/\s+/).length : 0), 0) < 180)) {
+    if (payload.allow_paid_research === true && payload.free_only !== true && (!scheduled || Deno.env.get('PRIME_MEDIA_SCHEDULED_WEB_RESEARCH') === 'true') && !rssEvidenceReady(independent, original.toString())) {
       web = await tavilyResearch(item, hostKey(original), independent, limitations)
       webCount = web.length
       // Search summaries remain discovery leads. Only dated, direct, authorized links may be extracted.
@@ -526,12 +590,13 @@ Deno.serve(async req => {
     const ids = [...new Set(independent.map(x => x.source_id).filter(Boolean))]
     const registry = ids.length ? await db.from('newsroom_news_sources').select('id,enabled,usage_permission,source_type,source_homepage,full_text_research_allowed,rights_reference,rights_status').in('id', ids) : { data: [], error: null }
     if (registry.error) throw registry.error
-    const assessed = assessPublisherEvidence(selectResearchEvidence(independent, original.toString()), registry.data || [], item.source_id, publisherKey)
+    const registryChecked = assessPublisherEvidence(rankResearchEvidence(independent, original.toString()), registry.data || [], item.source_id, publisherKey)
+    // Keep the original strict text-overlap filter as well as publisher-bound checks.
+    const assessed = assessPublisherEvidence(selectResearchEvidence(registryChecked.accepted, original.toString()), registry.data || [], item.source_id, publisherKey)
     independent = assessed.accepted as ResearchSource[]
-    for (const rejection of assessed.rejected) limitations.push(`Evidence rejected: ${rejection.reason}`)
+    for (const rejection of [...registryChecked.rejected, ...assessed.rejected]) limitations.push(`Evidence rejected: ${rejection.reason}`)
     // Count words in the source evidence itself, not the research-pack headings or checklist.
-    const evidenceWords = independent.reduce((sum, source) =>
-      sum + (source.text.trim() ? source.text.trim().split(/\s+/).filter(Boolean).length : 0), 0)
+    const evidenceWords = assessed.words
     const fallbackReady = assessed.ready
     if (!fallbackReady) {
       limitations.push(`Independent research matches contain only ${evidenceWords} evidence words. At least 300 source-evidence words are required before Qwen can draft.`)
@@ -544,6 +609,10 @@ Deno.serve(async req => {
     const publisherDomains = [...new Set(independent.map(source => publisherKey(source.domain))) ]
     const sourceSummary = {
       primary_authorized: Boolean(primary),
+      primary_capture_status: primary?.capture_status || 'not_captured',
+      primary_article_chars: primary?.cleaned.length || 0,
+      primary_article_words: primary?.words || 0,
+      independent_full_articles: independent.filter(s=>s.evidence_type==='authorized_article_text').length,
       independent_source_count: independent.length,
       distinct_publisher_domains: publisherDomains.length,
       publisher_domains: publisherDomains,
@@ -561,14 +630,14 @@ Deno.serve(async req => {
       publisher_domains: publisherDomains,
       mode: primary ? 'authorized_original_article' : webCount ? 'tavily_web_research' : independent.length ? 'independent_rss_research' : 'insufficient_research',
       web_match_count: webCount,
-      function_version: '19-publisher-bound-research',
+      function_version: '23-authorized-full-article-capture-publisher-layout',
       cleaned: pack,
       research_pack: pack,
       words: totalWords,
       original_url: original.toString(),
       original_source: primary ? { title: primary.title, words: primary.words, author: primary.author, published_at: primary.published_at } : null,
       sources: independent,
-      primary_source: primary ? { source_id: source.id, publisher: String(item.source_name), url: original.toString(), evidence_type: 'authorized_primary_article_text', text: primary.cleaned, title: primary.title, published_at: primary.published_at } : null,
+      primary_source: primary ? { source_id: source.id, publisher: String(item.source_name), url: original.toString(), evidence_type: 'authorized_primary_article_text', text: primary.cleaned, title: primary.title, author: primary.author, published_at: primary.published_at, capture_status:primary.capture_status,paragraph_count:primary.paragraph_count,captured_paragraphs:primary.captured_paragraphs,word_count:primary.words,character_count:primary.cleaned.length,retrieved_at:new Date().toISOString() } : null,
       discovery_leads: discoveryLeads,
       evidence_count: evidenceCount,
       limitations,
@@ -581,3 +650,4 @@ Deno.serve(async req => {
     return reply(origin, 422, { ok: false, error: message })
   }
 })
+

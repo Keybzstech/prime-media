@@ -12,6 +12,9 @@ import { loadEditorialBatchProgress, persistEditorialBatchProgress, hasResumable
 import { analyzeStories, suggestedCategory } from './PrimeStoryIntelligence.mjs'
 import { ARTICLE_CATEGORIES } from '../lib/primeCategories.mjs'
 import { screenResearchEvidence, fingerprintResearchText } from './PrimeResearchIntegrity.mjs'
+import PrimeProductionStages from './PrimeProductionStages.jsx'
+import { QUEUE_PAGE_SIZE, QUEUE_STAGES, applyQueueStage, applyQueueSearch, coverageDesk, storyStage } from './PrimeNewsroomStages.mjs'
+import './PrimeNewsroomStages.css'
 
 const PrimeImageDiscovery = lazy(() => import('./PrimeImageDiscovery.jsx'))
 const PrimeArticleCanvas = lazy(() => import('./PrimeArticleCanvas.jsx'))
@@ -35,6 +38,8 @@ const DEFAULT_EDITOR_TOOLS = {
   verifiedLinks: true,
   seo: false
 }
+
+const QUEUE_FIELDS = 'id,source_id,source_name,title,original_url,source_excerpt,source_full_text,source_images,photo_discovery,full_text_permission,image_permission,source_published_at,fetched_at,review_status,research_status,attribution_text,rewritten_draft,review_notes,reviewed_at,published_article_id,selected_media_id'
 
 const TOOL_SETTINGS_KEY = 'prime-media-editor-tools-v2-no-seo'
 
@@ -437,8 +442,20 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const [readinessReports, setReadinessReports] = useState({})
   const [expandedDraftId, setExpandedDraftId] = useState(null)
   // Private editorial review workflow. These controls never publish articles.
-  const [queueStatusFilter, setQueueStatusFilter] = useState('pending')
-  const [queueSearch, setQueueSearch] = useState('')
+  const [queueStatusFilter, updateQueueStatusFilter] = useState('pending')
+  const [queueSearch, updateQueueSearch] = useState('')
+  const [queueLocation, updateQueueLocation] = useState('')
+  const [queuePage, setQueuePage] = useState(0)
+  const [queueTotal, setQueueTotal] = useState(null)
+  const [queueMedia, setQueueMedia] = useState({})
+  const [openPhotoToolsId, setOpenPhotoToolsId] = useState(null)
+  const queueRequest = useRef(0)
+  const queueQueryRef = useRef(null)
+  const queueWorkRef = useRef(false)
+  queueQueryRef.current = { stage: queueStatusFilter, search: queueSearch, location: queueLocation, page: queuePage }
+  function setQueueStatusFilter(value) { updateQueueStatusFilter(value); setQueuePage(0); setOpenPhotoToolsId(null) }
+  function setQueueSearch(value) { updateQueueSearch(value); setQueuePage(0) }
+  function setQueueLocation(value) { updateQueueLocation(value); setQueuePage(0) }
   const [publishingItems, setPublishingItems] = useState([])
   const [publishingLoading, setPublishingLoading] = useState(false)
   const [publishingError, setPublishingError] = useState('')
@@ -480,27 +497,65 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     }
   }
 
-  const loadQueue = useCallback(async ({ preserveReports = false } = {}) => {
-    setQueueLoading(true)
+  const queueEditing = Boolean(manualEditorId || openReviewId || openPhotoToolsId || manualSavingId || preparingId || reviewBusyId || convertingId || autoBatch.running || batchResearch.running || botBusyId || articleResearchBusyId)
+  queueWorkRef.current = queueEditing
+
+  const loadQueue = useCallback(async ({ preserveReports = false, background = false } = {}) => {
+    const request = ++queueRequest.current
+    const { stage, search, location, page } = queueQueryRef.current
+    if (!background) setQueueLoading(true)
     setQueueError('')
     try {
-      const { data, error } = await supabase
-        .from('newsroom_ingestion_queue')
-        .select('id,source_id,source_name,title,original_url,source_excerpt,source_full_text,source_images,photo_discovery,full_text_permission,image_permission,source_published_at,fetched_at,review_status,attribution_text,rewritten_draft,review_notes,reviewed_at,published_article_id,selected_media_id')
-        .order('fetched_at', { ascending: false })
-        .limit(50)
+      const base = supabase.from('newsroom_ingestion_queue')
+        .select(QUEUE_FIELDS, { count: 'exact' })
+      const { data, error, count } = await applyQueueSearch(applyQueueStage(base, stage), search, location)
+        .order('fetched_at', { ascending: false }).order('id')
+        .range(page * QUEUE_PAGE_SIZE, (page + 1) * QUEUE_PAGE_SIZE - 1)
       if (error) throw error
-      setQueue(data || [])
-      if (!preserveReports) {
-        setIntegrityReports({})
-        setReadinessReports({})
+      if (request !== queueRequest.current || (background && queueWorkRef.current)) return
+      if (JSON.stringify({stage,search,location,page}) !== JSON.stringify(queueQueryRef.current)) return
+      if (count != null && page > 0 && page * QUEUE_PAGE_SIZE >= count) {
+        setQueuePage(Math.max(0, Math.ceil(count / QUEUE_PAGE_SIZE) - 1))
+        return
       }
+      const rows = data || []
+      setQueue(rows)
+      setQueueTotal(count)
+      const ids = [...new Set(rows.map(item => item.selected_media_id).filter(Boolean))]
+      if (!ids.length) setQueueMedia({})
+      else {
+        const result = await supabase.from(TABLE)
+          .select('id,object_path,source_page,credit,licence,licence_url,alt_text,caption,rights_status')
+          .in('id', ids)
+        if (request !== queueRequest.current) return
+        if (!result.error) setQueueMedia(Object.fromEntries((result.data || []).map(row => [row.id, row])))
+        else setQueueMedia({})
+      }
+      if (!preserveReports) { setIntegrityReports({}); setReadinessReports({}) }
     } catch (error) {
-      setQueueError(`Unable to read ingestion queue: ${error.message}`)
+      if (request === queueRequest.current) setQueueError(`Unable to read ingestion queue: ${error.message}`)
     } finally {
-      setQueueLoading(false)
+      if (request === queueRequest.current) setQueueLoading(false)
     }
   }, [])
+
+  const previouslyEditing = useRef(false)
+  useEffect(() => {
+    if (previouslyEditing.current && !queueEditing && !queueLoading) loadQueue({ preserveReports: true, background: true })
+    previouslyEditing.current = queueEditing
+  }, [queueEditing, queueLoading, loadQueue])
+
+  // Query the database, not a small locally filtered snapshot. Debounce typing
+  // and invalidate old requests before changing filters or pages.
+  useEffect(() => {
+    ++queueRequest.current
+    setQueueLoading(true)
+    setQueue([])
+    setQueueTotal(null)
+    setQueueMedia({})
+    const timer = window.setTimeout(() => loadQueue({ preserveReports: true }), 250)
+    return () => { window.clearTimeout(timer); ++queueRequest.current }
+  }, [queueStatusFilter, queueSearch, queueLocation, queuePage, loadQueue])
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -571,7 +626,6 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     }
   }, [])
 
-  useEffect(() => { loadPublishingMonitor() }, [loadPublishingMonitor])
 
   // Read-only execution log for the scheduled AI worker. Needs migration
   // 20261127000600 (admin read policy); fails softly until it is applied.
@@ -591,7 +645,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     }
   }, [])
 
-  useEffect(() => { reload(); loadQueue(); loadRunLog() }, [reload, loadQueue, loadRunLog])
+  useEffect(() => { reload() }, [reload])
 
   // Keep the operations centre current without requiring manual refreshes.
   // Realtime is an enhancement; polling remains the fallback when a table is
@@ -604,7 +658,10 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       if (!active || refreshing || document.visibilityState === 'hidden') return
       refreshing = true
       try {
-        await Promise.allSettled([loadQueue({ preserveReports: true }), loadRunLog(), loadPublishingMonitor()])
+        await Promise.allSettled([
+          ...(!queueWorkRef.current ? [loadQueue({ preserveReports: true, background: true })] : []),
+          loadRunLog(), loadPublishingMonitor()
+        ])
         if (active) {
           setOperationsUpdatedAt(new Date().toISOString())
           setOperationsRefreshMode(realtimeConnected ? 'realtime' : 'polling')
@@ -635,7 +692,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
           setOperationsRefreshMode('polling')
         }
       })
-    refreshOperations()
+    Promise.allSettled([loadRunLog(), loadPublishingMonitor()]).then(() => { if (active) setOperationsUpdatedAt(new Date().toISOString()) })
 
     return () => {
       active = false
@@ -801,7 +858,8 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         throw new Error(data?.error || 'The server did not confirm saving the requested draft type. Verify that the Phase 15I Edge Function is deployed.')
       }
 
-      await loadQueue()
+      if (queueStatusFilter === 'needs_draft') setQueueStatusFilter('needs_review')
+      else await loadQueue()
       setExpandedDraftId(item.id)
       setDraftFeedback({
         id: item.id,
@@ -962,7 +1020,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     ).slice(0, 5)
     if (!eligible.length) {
       setBatchResearch({ running: false, completed: 0, total: 0, ready: 0, held: 0,
-        detail: 'No unresearched pending stories in the latest 50 items. Fetch news or refresh the queue.' })
+        detail: 'No unresearched pending stories on this page. Choose Research pending, or fetch news.' })
       return
     }
     setBatchResearch({ running: true, completed: 0, total: eligible.length, ready: 0, held: 0, detail: 'Starting authorized source research…' })
@@ -1010,14 +1068,31 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   // Phase 18D: resumable batch processing. Progress metadata is stored in this
   // browser only; the live Supabase queue remains the authority for draft eligibility.
   async function startEditorialBatch(resume = false) {
-    if (batchLock.current || batchResearch.running || articleResearchBusyId || fetching || saving || queueLoading || preparingId || manualSavingId || reviewBusyId || convertingId || botBusyId || manualEditorId) return
+    if (batchLock.current || queueEditing || fetching || saving || queueLoading) return
 
     const resumableIds = new Set(
       autoBatch.rows
         .filter(row => ['Queued', 'Interrupted', 'Failed'].includes(row.status))
         .map(row => String(row.id))
     )
-    const eligibleQueue = queue.filter(item =>
+    // A resumed batch may contain IDs from another queue page.
+    let sourceQueue = queue
+    if (resume && resumableIds.size) {
+      batchLock.current = true
+      try {
+        const result = await supabase.from('newsroom_ingestion_queue').select(QUEUE_FIELDS)
+          .in('id', [...resumableIds].slice(0, 100))
+          .eq('review_status', 'pending').is('rewritten_draft', null)
+        if (result.error) throw result.error
+        sourceQueue = result.data || []
+      } catch (error) {
+        setAutoBatch(previous => ({ ...previous, message: 'Could not check unfinished stories: ' + error.message }))
+        return
+      } finally {
+        batchLock.current = false
+      }
+    }
+    const eligibleQueue = sourceQueue.filter(item =>
       item.review_status === 'pending' &&
       item.rewritten_draft === null &&
       !item.published_article_id &&
@@ -1041,8 +1116,8 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         ...previous,
         running: false,
         message: resume
-          ? 'No interrupted or failed stories are currently eligible in the loaded queue. Refresh the queue and check whether a draft was already saved.'
-          : 'No eligible pending stories without drafts.'
+          ? 'No interrupted or failed stories are currently eligible in the database. Refresh the queue and check whether a draft was already saved.'
+          : 'No eligible pending stories without drafts on this page. Select Needs draft to continue.'
       }))
       return
     }
@@ -1302,7 +1377,8 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       if (!saved) throw new Error('Draft was not saved. Check Supabase row permissions (RLS), or refresh because another editor changed this item.')
       setManualEditorId(null)
       setManualDrafts(prev => { const next = { ...prev }; delete next[item.id]; return next })
-      await loadQueue()
+      if (queueStatusFilter === 'needs_draft') setQueueStatusFilter('needs_review')
+      else await loadQueue()
       setExpandedDraftId(item.id)
       setDraftFeedback({ id: item.id, type: 'success', text: 'Editorial draft saved privately. Complete the readiness checklist before converting to a website draft. Nothing was approved or published.' })
       return true
@@ -1440,7 +1516,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
     const {data: media, error: mediaError} = await supabase
       .from(TABLE)
-      .select('id,object_path,source_page,credit,licence,licence_url,alt_text,caption')
+      .select('id,object_path,source_page,credit,licence,licence_url,alt_text,caption,rights_status')
       .eq('id', mediaId)
       .maybeSingle()
 
@@ -1481,6 +1557,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         ? {...row, selected_media_id: data.selected_media_id}
         : row
     ))
+    setQueueMedia(previous => ({ ...previous, [media.id]: media }))
   }
 
   // The form stores a human editor's review notes separately from the AI's notes.
@@ -1617,7 +1694,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       setOpenReviewId(null)
       // Show the approved item immediately so the next editorial step is easy to find.
       setQueueStatusFilter(decision)
-      await loadQueue()
+      if (queueStatusFilter === decision) await loadQueue()
     } catch (error) {
       setReviewFeedback({ id: item.id, type: 'error', text: `Editorial decision failed: ${error?.message || 'Unknown error'}` })
     } finally {
@@ -2053,31 +2130,18 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     setIntegrityReports(previous => ({ ...previous, [item.id]: report }))
   }
 
-  const queueCounts = {
-    pending: queue.filter(item => item.review_status === 'pending').length,
-    approved: queue.filter(item => item.review_status === 'approved').length,
-    rejected: queue.filter(item => item.review_status === 'rejected').length
-  }
-  // These figures cover only the latest 50 queue entries, not the whole database.
+  // These numbers describe only the currently loaded page.
   const queuePipeline = {
     awaitingDraft: queue.filter(item => item.review_status === 'pending' && !String(item.rewritten_draft || '').trim()).length,
     awaitingReview: queue.filter(item => item.review_status === 'pending' && Boolean(String(item.rewritten_draft || '').trim())).length,
     approvedUnconverted: queue.filter(item => item.review_status === 'approved' && !item.published_article_id).length,
     linkedArticles: queue.filter(item => Boolean(item.published_article_id)).length
   }
-  const normalizedSearch = queueSearch.trim().toLowerCase()
   const visibleQueue = queue.filter(item => {
-    const statusMatch = queueStatusFilter === 'all' ||
-      (queueStatusFilter === 'needs_draft' && item.review_status === 'pending' && !String(item.rewritten_draft || '').trim()) ||
-      (queueStatusFilter === 'needs_review' && item.review_status === 'pending' && Boolean(String(item.rewritten_draft || '').trim())) ||
-      (queueStatusFilter === 'ready_to_convert' && item.review_status === 'approved' && !item.published_article_id) ||
-      (queueStatusFilter === 'linked' && Boolean(item.published_article_id)) ||
-      item.review_status === queueStatusFilter
+    if (item.id === manualEditorId || item.id === openReviewId || item.id === openPhotoToolsId) return true
     const botFocusMatch = workspaceTab !== 'bot' || !botFocusedOnly || (item.review_status === 'pending' && !item.published_article_id)
-    const searchMatch = !normalizedSearch || [item.title, item.source_name, item.original_url, item.review_status]
-      .some(value => String(value || '').toLowerCase().includes(normalizedSearch))
     const meta = intelligence.get(item.id)
-    return statusMatch && searchMatch && botFocusMatch && (intelligenceCategory === 'all' || meta?.category === intelligenceCategory) && (!relatedOnly || Boolean(meta?.related.length))
+    return botFocusMatch && (intelligenceCategory === 'all' || meta?.category === intelligenceCategory) && (!relatedOnly || Boolean(meta?.related.length))
   }).sort((a,b) => {
     if (intelligenceSort === 'priority') return (intelligence.get(b.id)?.priority || 0) - (intelligence.get(a.id)?.priority || 0)
     if (intelligenceSort === 'duplicates') {
@@ -2117,7 +2181,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
   const nextDraftItem = queue.find(item => item.review_status === 'pending' && !String(item.rewritten_draft || '').trim())
   const workspaceTabs = [
-    ['inbox', 'Inbox & Stories', queuePipeline.awaitingDraft + queuePipeline.awaitingReview],
+    ['inbox', 'Inbox & Stories', null],
     ['bot', 'Qwen Editor', null],
     ['settings', 'Sources & Settings', sources.length]
   ]
@@ -2169,7 +2233,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
           <strong>Important:</strong> Enabled settings do not prove that Supabase Cron is registered or healthy. Verify the RSS and editorial schedules and their execution history in the production verification SQL. AI-assisted source reports are not independently verified. Automatic mode can schedule eligible, attributed reports through the protected publication handoff. The due-time scheduler alone makes it public.
         </div>
         <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
-          <span style={{fontSize:12,color:'#475569'}}>Latest queue snapshot: {queue.length} loaded · {queuePipeline.awaitingDraft} need drafts · {queuePipeline.awaitingReview} need review · {queuePipeline.approvedUnconverted} approved for conversion.</span>
+          <span style={{fontSize:12,color:'#475569'}}>Current queue page: {queue.length} loaded · {queuePipeline.awaitingDraft} need drafts · {queuePipeline.awaitingReview} need review · {queuePipeline.approvedUnconverted} approved for conversion.</span>
         </div>
       </section>
       <section aria-label="Local Qwen batch editorial workbench" style={{padding:16,border:'1px solid #cbd5e1',borderRadius:12,marginBottom:20,display:'grid',gap:10,background:'#f8fafc'}}>
@@ -2179,8 +2243,8 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         <label><input type="checkbox" checked={priorityBatch} disabled={autoBatch.running} onChange={e => setPriorityBatch(e.target.checked)}/> Prioritize recent stories with matching coverage (after research-ready stories)</label>
         {autoBatch.running && <small role="status">Batch running: other News Centre actions are temporarily locked. Use Stop after current story if needed.</small>}
         <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-          <button type="button" className="admin-button admin-primary" disabled={autoBatch.running || batchResearch.running || !!articleResearchBusyId || fetching || saving || queueLoading || !!preparingId || !!manualSavingId || !!reviewBusyId || !!convertingId || !!botBusyId || !!manualEditorId} onClick={() => startEditorialBatch(false)}>Research, write and save next 5 pending drafts</button>
-          {!autoBatch.running && hasResumableEditorialBatch(autoBatch) && <button type="button" className="admin-button admin-light" disabled={batchResearch.running || !!articleResearchBusyId || fetching || saving || queueLoading || !!preparingId || !!manualSavingId || !!reviewBusyId || !!convertingId || !!botBusyId || !!manualEditorId} onClick={() => startEditorialBatch(true)}>Resume unfinished batch</button>}
+          <button type="button" className="admin-button admin-primary" disabled={queueEditing || fetching || saving || queueLoading} onClick={() => startEditorialBatch(false)}>Research, write and save up to 5 pending drafts on this page</button>
+          {!autoBatch.running && hasResumableEditorialBatch(autoBatch) && <button type="button" className="admin-button admin-light" disabled={queueEditing || fetching || saving || queueLoading} onClick={() => startEditorialBatch(true)}>Resume unfinished batch</button>}
           {autoBatch.running && <button type="button" className="admin-button admin-light" onClick={() => {batchStop.current=true;setAutoBatch(prev=>({...prev,message:'Stop requested; finishing current story.'}))}}>Stop after current story</button>}
           {!autoBatch.running && autoBatch.rows.length > 0 && <button type="button" className="admin-button admin-light" onClick={() => { if (window.confirm('Clear saved batch progress from this browser? This does not delete or change any newsroom stories or drafts.')) setAutoBatch({running:false,rows:[],message:'Batch progress cleared from this browser.'}) }}>Clear batch history</button>}
         </div>
@@ -2199,25 +2263,13 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       </div>
       <p style={{ fontSize: 13, color: '#475569' }}>Fetch authorized RSS excerpts into a private queue, prepare original editorial reporting and approve its conversion into an unpublished website draft. Manual publishing and scheduling are managed in Editorial Review. AI preparation is private. Human-approved mode requires editorial authorization; automatic mode requires independent system validation and authorization. The preparation worker does not perform that final authorization. Saving an interval does not create its Supabase cron job.</p>
       <div style={{ marginTop: 18, padding: 16, border: '1px solid #cbd5e1', borderRadius: 12, background: '#f8fafc' }}>
-        <h4 style={{ margin: '0 0 10px' }}>Production pipeline — latest 50 queue items</h4>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
-          {[
-            ['Needs a draft', queuePipeline.awaitingDraft, 'needs_draft'],
-            ['Needs editorial review', queuePipeline.awaitingReview, 'needs_review'],
-            ['Approved for conversion', queuePipeline.approvedUnconverted, 'ready_to_convert'],
-            ['Linked website articles', queuePipeline.linkedArticles, 'linked']
-          ].map(([label, count, filter]) => (
-            <button key={filter} type="button" onClick={() => { setQueueStatusFilter(filter); goToWorkspace('inbox') }}
-              style={{ padding: 14, textAlign: 'left', border: '1px solid #d4dce6', borderRadius: 10, background: '#fff', cursor: 'pointer' }}>
-              <span style={{ display: 'block', fontSize: 25, fontWeight: 750 }}>{count}</span>
-              <span style={{ fontSize: 12 }}>{label}</span>
-            </button>
-          ))}
-        </div>
+        <PrimeProductionStages disabled={queueEditing} onChooseStage={stage => {
+          setQueueStatusFilter(stage); goToWorkspace('inbox')
+        }} />
         <nav id="prime-workspace-tabs" aria-label="Newsroom workspace views" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 18 }}>
           {workspaceTabs.map(([key, label, count]) => (
             <button key={key} type="button" aria-current={workspaceTab === key ? 'page' : undefined}
-              onClick={() => goToWorkspace(key)}
+              disabled={queueEditing && key !== workspaceTab} onClick={() => goToWorkspace(key)}
               style={{ padding: '10px 14px', borderRadius: 10, border: `1px solid ${workspaceTab === key ? '#4f46e5' : '#cbd5e1'}`,
                 background: workspaceTab === key ? '#4f46e5' : '#fff', color: workspaceTab === key ? '#fff' : '#1e293b',
                 fontWeight: 700, cursor: 'pointer' }}>
@@ -2233,16 +2285,16 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           <button type="button" className="admin-button admin-primary" onClick={() => {
-            setQueueStatusFilter('needs_draft'); goToWorkspace('bot');
+            goToWorkspace('bot');
             if (nextDraftItem) openPendingEditor(nextDraftItem)
-          }} disabled={!nextDraftItem || Boolean(botBusyId) || Boolean(preparingId)}>
-            {nextDraftItem ? 'Open next story editor' : 'No undrafted stories in latest 50'}
+          }} disabled={!nextDraftItem || queueEditing || queueLoading}>
+            {nextDraftItem ? 'Open next story editor' : 'No undrafted stories on this page'}
           </button>
-          <button type="button" className="admin-button admin-light" onClick={() => { setQueueStatusFilter('needs_review'); goToWorkspace('inbox') }}>
-            Review prepared drafts ({queuePipeline.awaitingReview})
+          <button type="button" className="admin-button admin-light" disabled={queueEditing} onClick={() => { setQueueStatusFilter('needs_review'); goToWorkspace('inbox') }}>
+            Review prepared drafts
           </button>
         </div>
-        <p style={{ fontSize: 12, color: '#475569', margin: '10px 0 0' }}>These counts are a snapshot of the latest 50 fetched entries. A linked website article may be a draft, scheduled or published; the link alone does not confirm publication.</p>
+        <p style={{ fontSize: 12, color: '#475569', margin: '10px 0 0' }}>Page filters cover the database; local duplicate and priority analysis covers only the loaded page.</p>
       </div>
       {message && <p role="status" style={{ padding: 12, background: '#f1f5f9', borderRadius: 8, overflowWrap: 'anywhere' }}>{message}</p>}
       {workspaceTab === 'settings' && <button type="button" className="admin-button admin-light" disabled={loading || saving} onClick={reload}>↻ Refresh news sources</button>}
@@ -2386,17 +2438,17 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
           <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>1. Fetch approved RSS stories. 2. Research permitted article text. 3. Open a story and write with Qwen. 4. Save the draft and complete editing and publication in Editorial Review.</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             <button type="button" className="admin-button admin-primary" onClick={fetchNow}
-              disabled={fetching || batchResearch.running || saving || !settings?.automation_enabled}>
+              disabled={queueEditing || fetching || batchResearch.running || saving || !settings?.automation_enabled}>
               {fetching ? 'Fetching RSS…' : '1 · Fetch news'}
             </button>
             <button type="button" className="admin-button admin-light" onClick={researchNextFive}
-              disabled={batchResearch.running || fetching || Boolean(articleResearchBusyId) || queueLoading}>
-              {batchResearch.running ? `Researching ${batchResearch.completed}/${batchResearch.total}…` : '2 · Research next 5 stories'}
+              disabled={queueEditing || batchResearch.running || fetching || Boolean(articleResearchBusyId) || queueLoading}>
+              {batchResearch.running ? `Researching ${batchResearch.completed}/${batchResearch.total}…` : '2 · Research up to 5 stories on this page'}
             </button>
-            <button type="button" className="admin-button admin-light" onClick={() => { setQueueStatusFilter('needs_draft'); goToWorkspace('bot') }}>
+            <button type="button" className="admin-button admin-light" disabled={queueEditing} onClick={() => { setQueueStatusFilter('needs_draft'); goToWorkspace('bot') }}>
               3 · Open Qwen story editor
             </button>
-            <button type="button" className="admin-button admin-light" onClick={loadQueue} disabled={queueLoading || batchResearch.running}>
+            <button type="button" className="admin-button admin-light" onClick={loadQueue} disabled={queueEditing || queueLoading || batchResearch.running}>
               Refresh inbox
             </button>
           </div>
@@ -2405,9 +2457,9 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
             {batchResearch.total > 0 && <span> · {batchResearch.ready} ready · {batchResearch.held} held</span>}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 8, fontSize: 13 }}>
-            <div><strong>{queue.length}</strong><br/>Latest queued stories</div>
+            <div><strong>{queue.length}</strong><br/>Stories on current page</div>
             <div><strong>{queue.filter(item => Boolean(sourceReports[item.id]?.cleaned) || (item.full_text_permission === 'approved' && Boolean(item.source_full_text))).length}</strong><br/>Research ready in this session</div>
-            <div><strong>{queuePipeline.awaitingReview}</strong><br/>Pending editorial review</div>
+            <div><strong>{queuePipeline.awaitingReview}</strong><br/>Pending review on this page</div>
           </div>
           <small style={{ color: '#475569' }}>The server checks permission independently for every story. Research may fail on restricted pages. Text remains private in the current browser session; Browser-based research and local Ollama/Qwen sessions require your computer and dashboard to remain open. The Supabase cloud worker can prepare private drafts without this browser. Local Qwen jobs still need a connected registered laptop. Eligible attributed reports can reach system authorization in automatic mode; the due-time scheduler publishes them.</small>
         </section>}
@@ -2434,7 +2486,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         {(workspaceTab === 'inbox' || workspaceTab === 'bot') && <div id="prime-news-queue" style={{ marginTop: 26, padding: 18, border: '1px solid #cbd5e1', borderRadius: 12, display: 'grid', gap: 12 }}>
           <h4 style={{ margin: 0 }}>Incoming news & editorial reviews</h4>
           <p style={{ margin: 0, color: '#475569', fontSize: 13 }}>
-            Review the latest 50 fetched items. Use Create Website Draft for an approved briefing; this action creates an unpublished article, not a publication.
+            Search and filter the full queue, 20 stories per page. Use Create Website Draft for an approved briefing; this action creates an unpublished article, not a publication.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
@@ -2443,28 +2495,32 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                 aria-label="Filter editorial queue"
                 style={{ ...fieldStyle, width: 'auto', minWidth: 165 }}
                 value={queueStatusFilter}
+                disabled={queueEditing}
                 onChange={event => setQueueStatusFilter(event.target.value)}
               >
-                <option value="pending">Pending ({queueCounts.pending})</option>
-                <option value="approved">Approved ({queueCounts.approved})</option>
-                <option value="rejected">Rejected ({queueCounts.rejected})</option>
-                <option value="all">All ({queue.length})</option>
-                <option value="needs_draft">Needs a draft ({queuePipeline.awaitingDraft})</option>
-                <option value="needs_review">Needs review ({queuePipeline.awaitingReview})</option>
-                <option value="ready_to_convert">Ready to convert ({queuePipeline.approvedUnconverted})</option>
-                <option value="linked">Linked to website ({queuePipeline.linkedArticles})</option>
+                {QUEUE_STAGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <input type="search" aria-label="Search imported news" placeholder="Find headline, publisher or source URL"
-              value={queueSearch} onChange={event => setQueueSearch(event.target.value)}
+              value={queueSearch} disabled={queueEditing} onChange={event => setQueueSearch(event.target.value)}
               style={{ ...fieldStyle, flex: '1 1 230px', maxWidth: 390 }} />
-            <button type="button" className="admin-button admin-light" disabled={queueLoading || fetching || Boolean(reviewBusyId) || Boolean(convertingId)} onClick={loadQueue}>
+            <input type="search" aria-label="Search location mentions" placeholder="Location e.g. Meru, Kenya"
+              value={queueLocation} disabled={queueEditing} onChange={event => setQueueLocation(event.target.value)}
+              style={{ ...fieldStyle, flex: '1 1 180px', maxWidth: 300 }} />
+            <button type="button" className="admin-button admin-light" disabled={queueEditing || queueLoading || fetching || Boolean(reviewBusyId) || Boolean(convertingId)} onClick={loadQueue}>
               {queueLoading ? 'Loading…' : '↻ Refresh queue'}
             </button>
           </div>
-          <section aria-label="Story intelligence" style={{padding:14,border:'1px solid #cbd5e1',borderRadius:10,display:'grid',gap:10}}>
+          <div className="prime-queue-pager">
+            <span>{queueTotal == null ? 'Loading matching stories…' : `${queueTotal.toLocaleString()} matching stories · Page ${queuePage + 1} of ${Math.max(1, Math.ceil(queueTotal / QUEUE_PAGE_SIZE))}`}</span>
+            <div><button type="button" className="admin-button admin-light" disabled={queuePage === 0 || queueLoading || queueEditing} onClick={() => setQueuePage(page => Math.max(0, page - 1))}>Previous</button>
+            <button type="button" className="admin-button admin-light" disabled={queueTotal == null || (queuePage + 1) * QUEUE_PAGE_SIZE >= queueTotal || queueLoading || queueEditing} onClick={() => setQueuePage(page => page + 1)}>Next</button></div>
+          </div>
+          {queueEditing && <small>Finish or close the open editor, review or photo panel before switching queues. Background queue updates are paused during editing.</small>}
+          <small>Location search matches explicit headline and excerpt text. The desk suggestion is not a verified event location.</small>
+          <section aria-label="Story intelligence"  style={{padding:14,border:'1px solid #cbd5e1',borderRadius:10,display:'grid',gap:10}}>
             <strong>Phase 18B · Advanced duplicate detection & related-story groups</strong>
-            <small>Local analysis across the latest 50 loaded stories. Matching uses canonical URLs, headline overlap, excerpt similarity, shared named terms, numeric anchors and available timestamps. These are review signals, not proof of duplication, independent verification or actual popularity. Nothing is deleted, merged or automatically approved.</small>
+            <small>Local analysis across the current page of stories. Matching uses canonical URLs, headline overlap, excerpt similarity, shared named terms, numeric anchors and available timestamps. These are review signals, not proof of duplication, independent verification or actual popularity. Nothing is deleted, merged or automatically approved.</small>
             <div style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'center'}}>
               <span>Possible duplicate pairs: <strong>{intelligenceSummary.possibleDuplicatePairs}</strong></span>
               <span>Related-story groups: <strong>{intelligenceSummary.relatedGroups}</strong></span>
@@ -2494,11 +2550,16 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
               {reviewFeedback.text}
             </p>
           )}
+          {queueLoading && <p role="status">Loading matching stories…</p>}
           {queueError && <p role="alert" style={{ color: '#991b1b' }}>{queueError}</p>}
-          {!queueLoading && queue.length === 0 && !queueError && <p>No incoming articles yet.</p>}
+          {!queueLoading && queue.length === 0 && !queueError && <p>No stories match the selected database filters.</p>}
           {!queueLoading && queue.length > 0 && visibleQueue.length === 0 && !queueError && <p>No items match your status filter and search. Clear the search or choose All.</p>}
-          {visibleQueue.map(item => {
+          {(!queueLoading || queueEditing ? visibleQueue : []).map(item => {
             const meta = intelligence.get(item.id)
+            const coverage = coverageDesk(item)
+            const attached = queueMedia[item.selected_media_id]
+            const photoUrl = attached?.rights_status === 'verified' && attached?.object_path
+              ? supabase.storage.from(BUCKET).getPublicUrl(attached.object_path).data.publicUrl : ''
             const hasDraft = typeof item.rewritten_draft === 'string' && item.rewritten_draft.trim().length > 0
             const isPending = item.review_status === 'pending'
             const isPreparing = preparingId === item.id
@@ -2522,7 +2583,14 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
               <article key={item.id} style={{ padding: 16, border: '1px solid #e2e8f0', borderRadius: 10, display: 'grid', gap: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <strong>{item.title}</strong>
-                  <span style={{ fontSize: 12, fontWeight: 700 }}>Status: {item.review_status}</span>
+                  <span style={{ fontSize: 12, fontWeight: 700 }}>{storyStage(item)}</span>
+                </div>
+                <div className="prime-queue-badges"><span>{coverage.desk}</span>{coverage.mentions.length > 0 && <span>{coverage.mentions.join(' · ')}</span>}</div>
+                <div className="prime-queue-photo">
+                  {photoUrl && <img src={photoUrl} loading="lazy" alt={attached.alt_text || 'Selected newsroom photograph'} />}
+                  <div><strong>{photoUrl ? 'Registered photograph · rights marked verified' : item.selected_media_id ? 'Photograph selected · check rights and storage' : 'No photograph selected'}</strong>
+                    {photoUrl && attached.credit && <small>{attached.credit}{attached.licence ? ' · ' + attached.licence : ''}</small>}
+                  </div>
                 </div>
                 <p style={{ fontSize: 12, color: '#475569', margin: 0 }}>
                   {item.source_name} · Retrieved {item.fetched_at ? new Date(item.fetched_at).toLocaleString() : 'unknown'}
@@ -2688,7 +2756,11 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                 )}
                 {isPending && manualEditorId === item.id && (
                   <div style={{ display: 'grid', gap: 10, padding: 16, border: '1px solid #94a3b8', borderRadius: 10, background: '#f8fafc' }}>
-                    <strong>{hasDraft ? 'Revise saved editorial briefing' : 'Original article editor — no AI charges'}</strong>
+                    <div style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+                      <strong>{hasDraft ? 'Revise saved editorial briefing' : 'Original article editor — no AI charges'}</strong>
+                      <button type="button" className="admin-button admin-light" disabled={!!manualSavingId || !!botBusyId || !!articleResearchBusyId}
+                        onClick={() => { setManualEditorId(null); setOpenPhotoToolsId(null) }}>Close editor (keep text in this session)</button>
+                    </div>
                     <p style={{ margin: 0, fontSize: 13 }}>Write and verify original reporting. You can revise this pending draft without deleting it. Source attribution is retained on save; approval and publication remain separate.</p>
                     <div style={{ padding: 12, borderRadius: 8, background: '#fff', border: '1px solid #e2e8f0', fontSize: 13 }}>
                       <strong>Original source workspace</strong>
@@ -3028,9 +3100,17 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                 )}
 
                 {(isPending || (item.review_status === 'approved' && hasDraft)) && (
-                  <Suspense fallback={lazyPanelFallback('image discovery')}>
-                    <PrimeImageDiscovery key={item.id} item={item} autoAttachSaved={isPending && manualEditorId === item.id} onSave={savePhotoPlan} onSelectMedia={saveSelectedMedia} disabled={autoBatch.running || !!manualSavingId || !!reviewBusyId || !!preparingId || !!convertingId} />
-                  </Suspense>
+                  <div>
+                    <button type="button" className="admin-button admin-light"
+                      aria-expanded={openPhotoToolsId === item.id}
+                      disabled={Boolean(openPhotoToolsId && openPhotoToolsId !== item.id) || autoBatch.running || !!manualSavingId || !!reviewBusyId || !!preparingId || !!convertingId}
+                      onClick={() => setOpenPhotoToolsId(current => current === item.id ? null : item.id)}>
+                      {openPhotoToolsId === item.id ? 'Close photograph desk' : 'Open photograph desk'}
+                    </button>
+                    {openPhotoToolsId === item.id && <Suspense fallback={lazyPanelFallback('image discovery')}>
+                      <PrimeImageDiscovery key={item.id} item={item} initialOpen autoAttachSaved={false} onSave={savePhotoPlan} onSelectMedia={saveSelectedMedia} disabled={autoBatch.running || !!manualSavingId || !!reviewBusyId || !!preparingId || !!convertingId} />
+                    </Suspense>}
+                  </div>
                 )}
 
                 {isPending && isReviewOpen && (

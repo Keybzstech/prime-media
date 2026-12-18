@@ -873,7 +873,7 @@ function PublicSite() {
         <main className="main-content" id="main-content" tabIndex={-1}>
           {!supabase && <div className="notice">Supabase is not configured. Live news and newsroom functions are unavailable.</div>}
           {usingFallback && supabase && <div className="notice">Showing cached stories while we reconnect.</div>}
-          {error && <div className="notice" role="status">News is temporarily unavailable. Please try again shortly.</div>}
+          {error && <div className="notice" role="status">{articles.length ? 'Showing the last available news. Retrying the live connection.' : 'News is temporarily unavailable. Please try again shortly.'}</div>}
 
           {routeKind === 'article' && loading && !selected ? (
             <section className="article-reader" role="status" aria-live="polite"><h1>Loading story…</h1><p>Retrieving the published article.</p></section>

@@ -3,11 +3,11 @@
 // It never verifies its own output or publishes directly. In manual approval mode, pending human editorial approval remains the publication gate.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation } from '../_shared/automationPolicy.mjs'
+import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation, scheduledResearchPayload, selectResearchBatch, authorizedResearchSource, rankResearchQueueCandidates, researchHoldRetryMinutes } from '../_shared/automationPolicy.mjs'
 import { calculateAutomationRunStatus } from '../_shared/automationRunStatus.mjs'
 import { processTrustedPublicationBatch } from '../_shared/publicationHandoff.mjs'
 
-import { discoverPhotoLeads, providerReady } from '../_shared/scheduledPhotoDiscovery.mjs'
+import { discoverPhotoLeads, availablePhotoProviders, photoRecoveryProviders, oldestPhotoRow, cataloguePayloadError, isCatalogueOverload, PHOTO_DISCOVERY_RETRY_MS, PHOTO_NO_MATCH_RETRY_MS } from '../_shared/scheduledPhotoDiscovery.mjs'
 
 type QueueItem = {
   id: string
@@ -171,7 +171,10 @@ async function persistentPhotoFetch(
     throw error
   }
 
-  if (response.status === 429 || response.status === 503) {
+  // REST overload can arrive as HTTP 500 and must survive a cold start.
+  const errorPayload = response.status >= 500
+    ? cataloguePayloadError(await response.clone().json().catch(() => null)) : ''
+  if (response.status === 429 || response.status === 503 || isCatalogueOverload(errorPayload)) {
     const failures = Number(state?.failure_count || 0) + 1
     const exponential = Math.min(6 * 60 * 60_000, 15 * 60_000 * (2 ** Math.min(5, failures - 1)))
     const delay = Math.max(retryAfterMilliseconds(response.headers.get('retry-after')) || 0, exponential)
@@ -179,7 +182,7 @@ async function persistentPhotoFetch(
     const { error: saveError } = await db.from('newsroom_image_provider_state').upsert({
       provider, cooldown_until: new Date(now.getTime() + delay).toISOString(),
       failure_count: failures, last_status: response.status,
-      last_error: `HTTP ${response.status}`,
+      last_error: (errorPayload || `HTTP ${response.status}`).slice(0, 500),
       last_attempt_at: now.toISOString(), updated_at: now.toISOString()
     })
     if (saveError) throw new Error(`Could not persist ${provider} rate-limit cooldown: ${saveError.message}`)
@@ -188,12 +191,13 @@ async function persistentPhotoFetch(
 
   if (response.ok) {
     const payload = await response.clone().json().catch(() => null)
-    const payloadError = payload && typeof payload === 'object'
-      ? String((payload as Record<string, unknown>).error || (payload as Record<string, unknown>).detail || (payload as Record<string, unknown>).message || '')
-      : ''
-    if (/overloaded|rate.?limit|too many requests|429|quota/i.test(payloadError)) {
+    const payloadError = cataloguePayloadError(payload)
+    if (payloadError) {
+      const isRateLimit = isCatalogueOverload(payloadError)
       const failures = Number(state?.failure_count || 0) + 1
-      const exponential = Math.min(6 * 60 * 60_000, 15 * 60_000 * (2 ** Math.min(5, failures - 1)))
+      const exponential = isRateLimit
+        ? Math.min(6 * 60 * 60_000, 15 * 60_000 * (2 ** Math.min(5, failures - 1)))
+        : 60_000
       const retryMatch = payloadError.match(/retry after (\d+)\s*(seconds?|minutes?)/i)
       const retryMs = retryMatch
         ? Number(retryMatch[1]) * (/minute/i.test(retryMatch[2]) ? 60_000 : 1_000)
@@ -201,10 +205,11 @@ async function persistentPhotoFetch(
       const now = new Date()
       const { error: saveError } = await db.from('newsroom_image_provider_state').upsert({
         provider, cooldown_until: new Date(now.getTime() + Math.max(exponential, retryMs)).toISOString(),
-        failure_count: failures, last_status: 429, last_error: payloadError.slice(0, 500),
+        failure_count: failures, last_status: isRateLimit ? 429 : response.status,
+        last_error: payloadError.slice(0, 500),
         last_attempt_at: now.toISOString(), updated_at: now.toISOString()
       })
-      if (saveError) throw new Error(`Could not persist ${provider} catalogue cooldown: ${saveError.message}`)
+      if (saveError) throw new Error(`Could not persist ${provider} catalogue error: ${saveError.message}`)
       return response
     }
     const { error: clearError } = await db.from('newsroom_image_provider_state').upsert({
@@ -286,16 +291,16 @@ async function processSourceVision(
       error_message?: string | null
     } | null
 
-    if (!data) return
-
-    if (['queued','processing'].includes(data.status)) return
+    // A removed/missing job must not block the entire vision queue forever.
+    if (!data && Date.now() - Date.parse(state.queued_at || '') < 30 * 60_000) return
+    if (data && ['queued','processing'].includes(data.status)) return
 
     const description = String(
-      data.result_payload?.description || ''
+      data?.result_payload?.description || ''
     ).trim().slice(0,2000)
 
     const completed =
-      data.status === 'completed' && Boolean(description)
+      data?.status === 'completed' && Boolean(description)
 
     const next = {
       ...pending.photo_discovery,
@@ -305,7 +310,7 @@ async function processSourceVision(
         description: completed ? description : '',
         completed_at: new Date().toISOString(),
         error: completed ? null : String(
-          data.error_message || 'Vision inference unavailable'
+          data?.error_message || 'Vision inference unavailable'
         ).slice(0,300)
       }
     }
@@ -327,18 +332,24 @@ async function processSourceVision(
     return
   }
 
-  const { data: rows, error } = await eligible()
+  const candidates = () => eligible()
     .is('photo_discovery->vision->status',null)
     .is('photo_discovery->leads->0',null)
     .not('source_images->0','is',null)
     .order('fetched_at',{ascending:false})
-    .limit(30)
+    .limit(100)
 
-  if (error) throw error
-
-  const selected = (rows || []).find(
-    row => Boolean(visionImage(row.source_images))
-  )
+  // Prepare photo search hints for actual drafts before processing backlog.
+  // Only the existing allowlisted hosts are eligible; no rights rule changes.
+  const prepared = await candidates().not('rewritten_draft','is',null)
+  if (prepared.error) throw prepared.error
+  let selected = (prepared.data || []).find(row => Boolean(visionImage(row.source_images)))
+  if (!selected) {
+    // Only evidence-ready stories receive proactive vision if no draft needs one.
+    const backlog = await candidates().eq('research_status','candidate_ready')
+    if (backlog.error) throw backlog.error
+    selected = (backlog.data || []).find(row => Boolean(visionImage(row.source_images)))
+  }
 
   if (!selected) return
 
@@ -404,6 +415,243 @@ async function updateQueueState(
   if (error) throw new Error(`Could not update automation state for ${item.id}: ${error.message}`)
 }
 
+
+function imageDimensions(bytes: Uint8Array, mime: string): { width: number; height: number } {
+  if (mime === 'image/png') {
+    if (bytes.length < 24) throw new Error('PNG image header is incomplete.')
+    const width = (bytes[16] * 0x1000000 + (bytes[17] << 16) + (bytes[18] << 8) + bytes[19]) >>> 0
+    const height = (bytes[20] * 0x1000000 + (bytes[21] << 16) + (bytes[22] << 8) + bytes[23]) >>> 0
+    return { width, height }
+  }
+
+  if (mime === 'image/jpeg') {
+    let offset = 2
+    const sof = new Set([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf])
+    while (offset + 8 < bytes.length) {
+      if (bytes[offset] !== 0xff) { offset += 1; continue }
+      while (offset < bytes.length && bytes[offset] === 0xff) offset += 1
+      const marker = bytes[offset++]
+      if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
+      if (offset + 2 > bytes.length) break
+      const length = (bytes[offset] << 8) | bytes[offset + 1]
+      if (length < 2 || offset + length > bytes.length) break
+      if (sof.has(marker)) {
+        const height = (bytes[offset + 3] << 8) | bytes[offset + 4]
+        const width = (bytes[offset + 5] << 8) | bytes[offset + 6]
+        return { width, height }
+      }
+      offset += length
+    }
+  }
+
+  if (mime === 'image/webp' && bytes.length >= 30) {
+    const chunk = String.fromCharCode(...bytes.slice(12,16))
+    if (chunk === 'VP8X') {
+      const width = 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16)
+      const height = 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16)
+      return { width, height }
+    }
+    if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+      const width = 1 + bytes[21] + ((bytes[22] & 0x3f) << 8)
+      const height = 1 + ((bytes[22] >> 6) & 0x03) + (bytes[23] << 2) + ((bytes[24] & 0x0f) << 10)
+      return { width, height }
+    }
+    if (chunk === 'VP8 ' && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+      const width = ((bytes[26] | (bytes[27] << 8)) & 0x3fff)
+      const height = ((bytes[28] | (bytes[29] << 8)) & 0x3fff)
+      return { width, height }
+    }
+  }
+  throw new Error('Could not read the verified photograph dimensions.')
+}
+
+// Advance through the ranked, verified discovery leads instead of retrying the
+// same three indefinitely. Cursor state is private queue metadata; no publication
+// or image-rights status is modified.
+function photoImportRetryBatch(leads: any[], rawCursor: unknown, limit = 3): { batch: any[]; nextCursor: number } {
+  if (!Array.isArray(leads) || !leads.length) return { batch: [], nextCursor: 0 }
+  const parsed = Number(rawCursor)
+  const start = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed % leads.length : 0
+  const count = Math.min(limit, leads.length)
+  const batch = Array.from({ length: count }, (_, index) => leads[(start + index) % leads.length])
+  return { batch, nextCursor: (start + count) % leads.length }
+}
+
+async function importVerifiedPhoto(
+  db: any,
+  queueItem: any,
+  lead: any,
+  serviceKey: string,
+  cronSecret: string,
+  supabaseUrl: string
+): Promise<'imported' | 'duplicate' | 'skipped'> {
+  let phase = 'candidate validation'
+  try {
+  if (!lead || !['Wikimedia Commons','Openverse'].includes(String(lead.provider || '')) ||
+      !String(lead.id || '').trim() || !String(lead.url || '').startsWith('https://') ||
+      !String(lead.page || '').startsWith('https://') ||
+      !String(lead.licenceUrl || '').startsWith('https://')) return 'skipped'
+
+  phase = 'checking article queue row'
+  const existingDraft = await db.from('newsroom_ingestion_queue')
+    .select('id,selected_media_id,review_status,published_article_id')
+    .eq('id', queueItem.id).maybeSingle()
+  if (existingDraft.error) throw existingDraft.error
+  if (!existingDraft.data || existingDraft.data.review_status !== 'pending' ||
+      existingDraft.data.published_article_id || existingDraft.data.selected_media_id) return 'skipped'
+
+  // Respect the provider-wide cooldown already recorded by the discovery worker.
+  // Rights verification makes another provider request; it must not bypass a 429 backoff.
+  phase = 'checking image provider cooldown'
+  const providerState = await db.from('newsroom_image_provider_state')
+    .select('cooldown_until').eq('provider', String(lead.provider)).maybeSingle()
+  if (providerState.error) throw providerState.error
+  const cooldownUntil = Date.parse(providerState.data?.cooldown_until || '')
+  if (Number.isFinite(cooldownUntil) && cooldownUntil > Date.now()) return 'skipped'
+
+  phase = 'requesting rights-verified image download'
+  const downloadResponse = await fetch(`${supabaseUrl.replace(/\/$/, '')}/functions/v1/news-image-download`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${serviceKey}`,
+      'x-newsroom-cron-secret': cronSecret,
+      'Content-Type': 'application/json',
+      Accept: 'application/octet-stream'
+    },
+    body: JSON.stringify({
+      queue_id: queueItem.id,
+      image_url: lead.url,
+      source_page: lead.page,
+      provider: lead.provider,
+      provider_id: lead.id,
+      licence: lead.licence,
+      licence_url: lead.licenceUrl,
+      rights_basis: 'licensed_provider'
+    }),
+    signal: AbortSignal.timeout(45000)
+  })
+  if (!downloadResponse.ok) {
+    const reason = await downloadResponse.clone().text().catch(() => '')
+    throw new Error(`Rights-verified image download failed (${downloadResponse.status}): ${reason.slice(0,180)}`)
+  }
+  if (downloadResponse.headers.get('X-Prime-Media-Rights-Verified') !== 'true') {
+    throw new Error('Image download did not return independent rights verification.')
+  }
+
+  const creatorHeader = downloadResponse.headers.get('X-Prime-Media-Verified-Creator') || ''
+  let creator = ''
+  try { creator = decodeURIComponent(creatorHeader).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,450) } catch { creator = '' }
+  phase = 'reading downloaded image bytes'
+  const imageBytes = new Uint8Array(await downloadResponse.arrayBuffer())
+  const contentType = String(downloadResponse.headers.get('X-Original-Content-Type') || '').split(';')[0].trim().toLowerCase()
+  const extension = contentType === 'image/jpeg' ? 'jpg' : contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : ''
+  if (!extension || !imageBytes.length || imageBytes.byteLength > 5 * 1024 * 1024) {
+    throw new Error('The verified image format or file size is outside the newsroom media limit.')
+  }
+  phase = 'reading image dimensions'
+  const dimensions = imageDimensions(imageBytes, contentType)
+  if (dimensions.width < 800 || dimensions.height < 400 || dimensions.width > 1920 || dimensions.height > 1920) {
+    throw new Error('Verified image dimensions are outside the newsroom media limits.')
+  }
+
+  phase = 'hashing image bytes'
+  const digest = await crypto.subtle.digest('SHA-256', imageBytes)
+  const sha256 = Array.from(new Uint8Array(digest)).map(value=>value.toString(16).padStart(2,'0')).join('')
+  const objectPath = `verified/${sha256}.${extension}`
+
+  phase = 'checking duplicate media record'
+  const existingMedia = await db.from('newsroom_verified_media')
+    .select('id,rights_status,object_path')
+    .eq('sha256', sha256).maybeSingle()
+  if (existingMedia.error) throw existingMedia.error
+  let mediaId = existingMedia.data?.id || null
+
+  if (mediaId) {
+    if (existingMedia.data.rights_status !== 'verified' || existingMedia.data.object_path !== objectPath) {
+      throw new Error('A duplicate media record exists but is not independently verified.')
+    }
+  } else {
+    phase = 'uploading image to Storage'
+    const { error: uploadError } = await db.storage.from('news-images').upload(objectPath, imageBytes, {
+      contentType,
+      cacheControl: '31536000',
+      upsert: false
+    })
+    if (uploadError) {
+      const duplicateCheck = await db.from('newsroom_verified_media').select('id,rights_status,object_path').eq('sha256',sha256).maybeSingle()
+      if (duplicateCheck.error || !duplicateCheck.data || duplicateCheck.data.rights_status !== 'verified') throw uploadError
+      mediaId = duplicateCheck.data.id
+    } else {
+      const noAttribution = ['Public domain','CC0 1.0'].includes(String(lead.licence || ''))
+      const credit = creator || (noAttribution ? `${lead.licence} — no attribution required` : '')
+      if (!credit) {
+        await db.storage.from('news-images').remove([objectPath])
+        throw new Error('The verified licence requires a creator credit, but the provider returned none.')
+      }
+      const altText = String(lead.description || lead.title || queueItem.title || 'News photograph').replace(/\s+/g,' ').trim().slice(0,500) || 'News photograph'
+      const caption = `${lead.match_type === 'illustrative' ? 'Illustrative photograph — ' : ''}Photo: ${credit}`.slice(0,500)
+      phase = 'inserting verified media record'
+      const { data: inserted, error: insertError } = await db.from('newsroom_verified_media').insert({
+        sha256,
+        object_path: objectPath,
+        title: String(lead.title || queueItem.title || 'News photograph').slice(0,500),
+        original_url: String(lead.url).slice(0,2000),
+        source_page: String(lead.page).slice(0,2000),
+        credit: credit.slice(0,600),
+        licence: String(lead.licence),
+        licence_url: String(lead.licenceUrl),
+        alt_text: altText,
+        caption,
+        width: dimensions.width,
+        height: dimensions.height,
+        bytes: imageBytes.byteLength,
+        created_by: null,
+        rights_status: 'verified',
+        created_via: 'automation'
+      }).select('id').single()
+      if (insertError) {
+        await db.storage.from('news-images').remove([objectPath])
+        const duplicate = await db.from('newsroom_verified_media').select('id,rights_status,object_path').eq('sha256',sha256).maybeSingle()
+        if (duplicate.error || !duplicate.data || duplicate.data.rights_status !== 'verified') throw insertError
+        mediaId = duplicate.data.id
+      } else {
+        mediaId = inserted.id
+      }
+    }
+  }
+
+  if (!mediaId) throw new Error('Verified media record was not created.')
+  phase = 'attaching image to article queue row'
+  const { data: attached, error: attachError } = await db.from('newsroom_ingestion_queue')
+    .update({ selected_media_id: mediaId, updated_at: new Date().toISOString() })
+    .eq('id', queueItem.id).eq('review_status','pending')
+    .is('published_article_id',null).is('selected_media_id',null)
+    .select('id').maybeSingle()
+  if (attachError) throw attachError
+  if (!attached) return 'skipped'
+  return existingMedia.data ? 'duplicate' : 'imported'
+
+  } catch (error) {
+    let detail = ''
+    try {
+      detail = error instanceof Error
+        ? error.name + ': ' + error.message
+        : JSON.stringify(error) || String(error)
+    } catch {
+      detail = String(error)
+    }
+    console.error('NEWSROOM_PHOTO_IMPORT_FAILURE', JSON.stringify({
+      queue_item_id: queueItem?.id,
+      lead_id: lead?.id,
+      phase,
+      error_type: typeof error,
+      detail,
+      stack: error instanceof Error ? error.stack : undefined
+    }))
+    throw new Error('Photo import failed at ' + phase + ': ' + detail)
+  }
+}
+
 Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method !== 'POST') return json(405, { error: 'POST required' })
 
@@ -425,7 +673,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
     photo_discovery_leads: 0,
     photo_discovery_errors: 0,
     photo_discovery_deferred: 0,
+    photo_discovery_import_attempted: 0,
+    photo_discovery_imported: 0,
+    photo_discovery_import_errors: 0,
     research_attempted: 0,
+    research_shortlisted: 0,
+    research_preview_rows: 0,
+    research_authorized_selected: 0,
     research_ready: 0,
     research_held: 0,
     scanned: 0,
@@ -453,6 +707,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
   const scanLimit = 25
   const maxRequestsPerRun = 3
   const maxAutomationAttempts = 5
+  const scheduledWebResearchEnabled = Deno.env.get('PRIME_MEDIA_SCHEDULED_WEB_RESEARCH') === 'true'
   let configFailure = false
 
   try {
@@ -503,6 +758,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
       .select(queueColumns)
       .eq('review_status', 'pending')
       .is('rewritten_draft', null)
+      .is('published_article_id', null)
+      .eq('full_text_permission', 'approved')
+      .not('source_full_text', 'is', null)
       .eq('editorial_auto_status', 'retry')
       .eq('editorial_auto_last_error', waitingMessage)
       .lte('editorial_auto_next_attempt_at', now)
@@ -518,6 +776,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
       .select(queueColumns)
       .eq('review_status', 'pending')
       .is('rewritten_draft', null)
+      .is('published_article_id', null)
+      .eq('full_text_permission', 'approved')
+      .not('source_full_text', 'is', null)
       .in('editorial_auto_status', ['queued', 'retry'])
       .or(`editorial_auto_next_attempt_at.is.null,editorial_auto_next_attempt_at.lte.${now}`)
       .order('fetched_at', { ascending: true })
@@ -532,6 +793,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
         .select(queueColumns)
         .eq('review_status', 'pending')
         .is('rewritten_draft', null)
+        .is('published_article_id', null)
+        .eq('full_text_permission', 'approved')
+        .not('source_full_text', 'is', null)
         .eq('editorial_auto_status', 'held')
         .lte('editorial_auto_next_attempt_at', now)
         .order('fetched_at', { ascending: true })
@@ -655,46 +919,78 @@ Deno.serve(async (request: Request): Promise<Response> => {
       }
     }
 
-    // Research one saved brief per run, separately from AI drafting and permissions.
+    // Research one fresh and one older due brief per free-only run, concurrently.
+    // When optional paid web research is explicitly enabled, retain the one-item cap.
     // Never interpret research candidates as independently verified facts.
     if (!configFailure) {
       try {
         const { data: researchSources, error: researchSourcesError } = await db
           .from('newsroom_news_sources')
-          .select('id')
+          .select('id,enabled,usage_permission,rights_status,full_text_research_allowed,rights_reference,source_homepage')
           .eq('enabled', true)
           .eq('usage_permission', 'approved')
           .neq('rights_status', 'revoked')
         if (researchSourcesError) throw researchSourcesError
         const researchSourceIds = (researchSources || []).map((source: { id: string }) => source.id)
-        const { data: candidates, error: researchQueueError } = await db
+        const researchNow = new Date().toISOString()
+        const researchCutoff = new Date(Date.now()-86400000).toISOString()
+        const dueResearch = () => db
           .from('newsroom_ingestion_queue')
-          .select('id,title,source_id,research_attempted_at,research_status,research_evidence,rewritten_draft')
+          .select('id,title,source_id,original_url,source_published_at,fetched_at,research_attempted_at,research_status')
           .in('source_id', researchSourceIds)
           .eq('review_status', 'pending')
           .is('rewritten_draft', null)
           .is('published_article_id', null)
           .neq('research_status', 'candidate_ready')
           .eq('research_editorial_done', false)
-          .or(`research_next_attempt_at.is.null,research_next_attempt_at.lte.${new Date().toISOString()}`)
-          .or(`research_attempted_at.is.null,research_attempted_at.lt.${new Date(Date.now()-86400000).toISOString()}`)
-          .order('research_attempted_at', { ascending: true, nullsFirst: true })
-          .order('fetched_at', { ascending: false })
-          .limit(1)
-        if (researchQueueError) throw researchQueueError
-        const candidate = candidates?.[0]
-        if (candidate) {
+          .or(`research_next_attempt_at.is.null,research_next_attempt_at.lte.${researchNow}`)
+          .or(`research_attempted_at.is.null,research_attempted_at.lt.${researchCutoff}`)
+        if (researchSourceIds.length) {
+          const authIds = (researchSources || []).filter(authorizedResearchSource).map(source => source.id)
+          // Bounded metadata shortlists. Never send previews to Qwen or
+          // mark them as evidence; the research endpoint rechecks every gate.
+          const untriedFirst = (query: any) => query.order('research_attempted_at', { ascending: true, nullsFirst: true })
+          const newestQuery = untriedFirst(dueResearch()).order('fetched_at', { ascending: false }).order('id').limit(12)
+          const oldestQuery = scheduledWebResearchEnabled ? Promise.resolve({ data: [], error: null }) : untriedFirst(dueResearch()).order('fetched_at', { ascending: true }).order('id').limit(12)
+          const authorizedQuery = authIds.length ? untriedFirst(dueResearch().in('source_id',authIds)).order('fetched_at',{ascending:false}).order('id').limit(12) : Promise.resolve({data:[],error:null})
+          const [newest, oldest, authorized] = await Promise.all([newestQuery, oldestQuery, authorizedQuery])
+          if (newest.error) throw newest.error
+          if (oldest.error) throw oldest.error
+          if (authorized.error) throw authorized.error
+          const loadPreview = async (items: any[]) => {
+            const dates = items.map(item=>Date.parse(item.source_published_at || '')).filter(Number.isFinite)
+            if (!dates.length) return []
+            const start = new Date(Math.min(...dates)-3*86400000).toISOString()
+            const end = new Date(Math.max(...dates)+3*86400000).toISOString()
+            const {data,error} = await db.from('newsroom_ingestion_queue')
+              .select('id,source_id,title,original_url,source_published_at,source_excerpt')
+              .in('source_id',researchSourceIds).gte('source_published_at',start).lte('source_published_at',end)
+              .order('source_published_at',{ascending:false}).limit(350)
+            // Prefilter failure is not a research failure; retain FIFO fallback.
+            return error ? [] : data || []
+          }
+          const [freshPreview, oldPreview, authorizedPreview] = await Promise.all([
+            loadPreview(newest.data || []),loadPreview(oldest.data || []),loadPreview(authorized.data || [])
+          ])
+          const fresh = rankResearchQueueCandidates([...(newest.data||[]),...(authorized.data||[])],[...freshPreview,...authorizedPreview],researchSources||[])
+          // Backlog lane is separately ranked; it cannot starve behind the fresh lane.
+          const backlog = rankResearchQueueCandidates(oldest.data||[],oldPreview,researchSources||[])
+          const candidates = selectResearchBatch(fresh.slice(0,1),[...backlog,...fresh.slice(1)],scheduledWebResearchEnabled)
+          report.research_shortlisted = new Set([...(newest.data||[]),...(oldest.data||[]),...(authorized.data||[])].map(x=>x.id)).size
+          report.research_preview_rows = new Set([...freshPreview,...oldPreview,...authorizedPreview].map(x=>x.id)).size
+          report.research_authorized_selected = candidates.filter(x=>authIds.includes(x.source_id)).length
+          const outcomes = await Promise.allSettled(candidates.map(async (candidate) => {
           report.research_attempted++
           const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/news-article-research`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json', 'x-newsroom-cron-secret': expected },
-            body: JSON.stringify({ item_id: candidate.id }),
+            body: JSON.stringify(scheduledResearchPayload(candidate.id, scheduledWebResearchEnabled)),
             signal: AbortSignal.timeout(60000)
           }).catch(() => new Response('{}', { status: 504 }))
           const result = await response.json().catch(() => ({}))
           const ready = response.ok && result.ok === true && result.research_ready === true
           if (!response.ok || result.ok !== true) {
-            const {error: retryError} = await db.from('newsroom_ingestion_queue').update({research_next_attempt_at:isoAfter(30),research_editorial_error:`Research HTTP ${response.status}`}).eq('id',candidate.id).eq('review_status','pending').eq('research_editorial_done',false)
+            const {error: retryError} = await db.from('newsroom_ingestion_queue').update({research_next_attempt_at:isoAfter(30),research_editorial_error:`Research HTTP ${response.status}`}).eq('id',candidate.id).eq('review_status','pending').is('published_article_id',null).is('rewritten_draft',null).eq('research_editorial_done',false).neq('research_status','candidate_ready')
             if (retryError) throw retryError
             throw new Error(`Research endpoint HTTP ${response.status}; previous evidence retained.`)
           }
@@ -704,21 +1000,32 @@ Deno.serve(async (request: Request): Promise<Response> => {
             discovery_leads: Array.isArray(result.discovery_leads) ? result.discovery_leads.slice(0,12) : [],
             original_url: result.original_url, rights_note: result.rights_note
           }
-          if (candidate.research_evidence != null) {
+          // Fetch only the chosen row's prior evidence, not all shortlist bodies.
+          const {data: previous,error: previousError} = await db.from('newsroom_ingestion_queue')
+            .select('research_status,research_evidence').eq('id',candidate.id).eq('review_status','pending')
+            .is('published_article_id',null).is('rewritten_draft',null).eq('research_editorial_done',false).neq('research_status','candidate_ready').maybeSingle()
+          if (previousError) throw previousError
+          if (!previous) return
+          if (previous.research_evidence != null) {
             const {error: archiveError} = await db.from('newsroom_research_evidence_archive').insert({
-              queue_id: candidate.id, source_id: candidate.source_id, prior_research_status: candidate.research_status,
-              research_evidence: candidate.research_evidence,
+              queue_id: candidate.id, source_id: candidate.source_id, prior_research_status: previous.research_status,
+              research_evidence: previous.research_evidence,
               archive_reason: 'Preserved before scheduled research refresh.'
             })
             if (archiveError) throw archiveError
           }
           // Store evidence separately; never change source_full_text or full_text_permission.
-          const { error: saveError } = await db.from('newsroom_ingestion_queue')
-            .update({ research_evidence: evidence, research_attempted_at: new Date().toISOString(), research_status: ready ? 'candidate_ready' : 'held', research_next_attempt_at: ready ? null : isoAfter(1440), research_editorial_attempts: 0, research_editorial_due_at: null, research_editorial_error: ready ? null : (Array.isArray(result.limitations) ? result.limitations.join(' ').slice(0,1000) : `Research HTTP ${response.status}`) })
-            .eq('id', candidate.id).eq('review_status', 'pending').is('published_article_id', null)
+          const { data: saved, error: saveError } = await db.from('newsroom_ingestion_queue')
+            .update({ research_evidence: evidence, research_attempted_at: new Date().toISOString(), research_status: ready ? 'candidate_ready' : 'held', research_next_attempt_at: ready ? null : isoAfter(researchHoldRetryMinutes(candidate)), research_editorial_attempts: 0, research_editorial_due_at: null, research_editorial_error: ready ? null : (Array.isArray(result.limitations) ? result.limitations.join(' ').slice(0,1000) : `Research HTTP ${response.status}`) })
+            .eq('id', candidate.id).eq('review_status', 'pending').is('published_article_id', null).is('rewritten_draft', null).eq('research_editorial_done',false).neq('research_status','candidate_ready').select('id').maybeSingle()
           if (saveError) throw saveError
+          if (!saved) return
           if (ready) report.research_ready++
           else report.research_held++
+          }))
+          for (const outcome of outcomes) if (outcome.status === 'rejected') {
+            report.errors.push(`Research item: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`)
+          }
         }
       } catch (error) {
         report.errors.push(`Research continuation: ${error instanceof Error ? error.message : 'Research request failed'}`)
@@ -778,37 +1085,64 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // candidate metadata only: editors still select/import images; approval state is unchanged.
     if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
       try {
-        const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString()
-        const configuredBatch = Number(Deno.env.get('PRIME_MEDIA_PHOTO_DISCOVERY_BATCH_SIZE') || 2)
-        const photoBatchSize = Number.isFinite(configuredBatch) ? Math.max(1, Math.min(3, Math.floor(configuredBatch))) : 2
+        const now = Date.now()
+        const cutoff = new Date(now - PHOTO_NO_MATCH_RETRY_MS).toISOString()
+        const recoveryCutoff = new Date(now - PHOTO_DISCOVERY_RETRY_MS).toISOString()
+        const { data: providerStates, error: providerStateError } = await db
+          .from('newsroom_image_provider_state')
+          .select('provider,cooldown_until')
+        if (providerStateError) throw providerStateError
+        const readyProviders = availablePhotoProviders(providerStates, now)
+        // Keep the one-story cap and existing provider pacer. If all providers
+        // are paused, do not consume a queue item's retry interval.
         const eligible = () => db.from('newsroom_ingestion_queue')
-          .select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery').eq('review_status','pending')
+          .select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,rewritten_draft').eq('review_status','pending')
           .is('published_article_id',null).is('selected_media_id',null)
           .is('photo_discovery->leads->0',null)
-          .or(`photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.${cutoff}`)
           .order('photo_discovery_attempted_at',{ascending:true,nullsFirst:true}).order('id')
-        // Reserve at most two places for prepared drafts. Fill the rest oldest first.
-        const priority = await eligible().not('rewritten_draft','is',null).limit(Math.min(2,photoBatchSize))
-        if (priority.error) throw priority.error
-        const backlog = await eligible().limit(photoBatchSize)
-        if (backlog.error) throw backlog.error
-        const photoRows = Array.from(new Map([...(priority.data || []), ...(backlog.data || [])]
-          .map(item => [item.id,item] as const)).values()).slice(0,photoBatchSize)
-        for (const photoItem of photoRows || []) {
-          if (!providerReady('Wikimedia Commons') && !providerReady('Openverse')) {
-            report.photo_discovery_deferred += (photoRows || []).length - report.photo_discovery_attempted
-            break
-          }
+
+        const nextPhotoRow = async (preparedOnly: boolean) => {
+          const base = () => preparedOnly ? eligible().not('rewritten_draft','is',null) : eligible().eq('research_status','candidate_ready')
+          const results = await Promise.all([
+            base().or(`photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.${cutoff}`).limit(1),
+            ...readyProviders.map(provider => base()
+              .contains('photo_discovery', { status: 'unavailable', providers: { [provider]: { status: 'unavailable' } } })
+              .lt('photo_discovery_attempted_at', recoveryCutoff)
+              .limit(1))
+          ])
+          for (const result of results) if (result.error) throw result.error
+          return oldestPhotoRow(results.flatMap(result => result.data || []))
+        }
+        let next = null
+        if (readyProviders.length) {
+          next = await nextPhotoRow(true) || await nextPhotoRow(false)
+        } else {
+          report.photo_discovery_deferred++
+        }
+        const photoRows = next ? [next] : []
+        for (const photoItem of photoRows) {
+          const providerNames = photoRecoveryProviders(readyProviders, photoItem.photo_discovery, photoItem.photo_discovery_attempted_at, now)
+          if (!providerNames.length) { report.photo_discovery_deferred++; continue }
           report.photo_discovery_attempted++
           let result
-          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init)) }
+          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init), {
+            providerNames,
+            previousProviders: photoItem.photo_discovery_attempted_at &&
+              now - Date.parse(photoItem.photo_discovery_attempted_at) < PHOTO_NO_MATCH_RETRY_MS
+              ? photoItem.photo_discovery?.providers : undefined
+          }) }
           catch(error) {
             result={status:'unavailable',leads:[],providers:{},error: error instanceof Error ? error.message.slice(0,200) : 'Photo provider unavailable',requires_editor_selection:true}
           }
           if (result.status === 'unavailable') {
-            const providerErrors = Object.values(result.providers || {}).map((provider: any) => String(provider?.error || '')).join(' ')
-            if (/cooling down|provider-wide cooldown/i.test(providerErrors)) report.photo_discovery_deferred++
-            else report.photo_discovery_errors++
+            const providerErrors = Object.values(result.providers || {})
+              .filter((provider: any) => provider?.status === 'unavailable')
+              .map((provider: any) => String(provider?.error || ''))
+            if (providerErrors.length && providerErrors.every(reason => /cooling down|cooldown|rate limit|retry after|overloaded/i.test(reason))) {
+              report.photo_discovery_deferred++
+            } else {
+              report.photo_discovery_errors++
+            }
           }
           const {error: saveError}=await db.from('newsroom_ingestion_queue')
             .update({photo_discovery:{...(photoItem.photo_discovery || {}),...result},photo_discovery_attempted_at:new Date().toISOString()})
@@ -817,8 +1151,105 @@ Deno.serve(async (request: Request): Promise<Response> => {
             .is('published_article_id',null).is('selected_media_id',null)
           if(saveError) throw saveError
           report.photo_discovery_leads+=Array.isArray(result.leads)?result.leads.length:0
+
+          // Automatically import one independently licensed lead for a prepared draft.
+          // The importer rechecks the exact provider record, licence and image bytes.
+          if (photoItem.rewritten_draft && Array.isArray(result.leads) && result.leads.length > 0) {
+            const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+            const cronSecret = Deno.env.get('NEWSROOM_CRON_SECRET') || ''
+            const projectUrl = Deno.env.get('SUPABASE_URL') || ''
+            if (!serviceKey || cronSecret.length < 32 || !projectUrl) {
+              report.photo_discovery_import_errors++
+              report.errors.push('Photo import: server-side image import credentials are incomplete.')
+            } else {
+              let attached = false
+              const failures: string[] = []
+              for (const lead of result.leads.slice(0,3)) {
+                report.photo_discovery_import_attempted++
+                try {
+                  const outcome = await importVerifiedPhoto(db, photoItem, lead, serviceKey, cronSecret, projectUrl)
+                  if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
+                } catch (error) { failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed') }
+              }
+              if (!attached && failures.length) {
+                report.photo_discovery_import_errors++
+                report.errors.push('Photo import for ' + photoItem.id + ': ' + failures.join(' | ').slice(0,220))
+              }
+            }
+          }
         }
       } catch(error) { report.errors.push(`Photo discovery: ${error instanceof Error ? error.message : 'request failed'}`) }
+    }
+
+    // Retry imports for previously discovered leads whose first download or conversion failed.
+    // This path is independent of discovery so a temporary provider/optimizer outage does not strand a draft.
+    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+      const retryCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString()
+      const retryRows = await db.from('newsroom_ingestion_queue')
+        .select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,rewritten_draft')
+        .eq('review_status','pending').not('rewritten_draft','is',null)
+        .is('published_article_id',null).is('selected_media_id',null)
+        .not('photo_discovery->leads->0','is',null)
+        .or('photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.' + retryCutoff)
+        .order('photo_discovery_attempted_at',{ascending:true,nullsFirst:true})
+        .limit(2)
+      if (retryRows.error) {
+        report.errors.push('Photo import retry lookup: ' + retryRows.error.message)
+      } else {
+        const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+        const cronSecret = Deno.env.get('NEWSROOM_CRON_SECRET') || ''
+        const projectUrl = Deno.env.get('SUPABASE_URL') || ''
+        for (const item of retryRows.data || []) {
+          if (!serviceKey || cronSecret.length < 32 || !projectUrl) {
+            report.photo_discovery_import_errors++
+            report.errors.push('Photo import retry: server-side image import credentials are incomplete.')
+            break
+          }
+          // Claim and timestamp the retry before downloading. This makes the 30-minute
+          // retry cutoff effective after failures and prevents overlapping runs retrying
+          // the same row. Do not change editorial status or image verification state.
+          const retryAt = new Date().toISOString()
+          const discovery = item.photo_discovery || {}
+          const leads = Array.isArray(discovery.leads) ? discovery.leads : []
+          const { batch, nextCursor } = photoImportRetryBatch(leads, discovery.import_retry_cursor)
+          if (!batch.length) continue
+          // Compare the saved discovery timestamp so a discovery refresh, a successful
+          // attachment or another retry cannot be overwritten by a stale queue snapshot.
+          let retryQuery = db.from('newsroom_ingestion_queue')
+            .update({
+              photo_discovery_attempted_at: retryAt,
+              photo_discovery: { ...discovery, import_retry_cursor: nextCursor }
+            })
+            .eq('id', item.id).eq('title', item.title).eq('review_status','pending')
+            .not('rewritten_draft','is',null)
+            .is('published_article_id',null).is('selected_media_id',null)
+            .not('photo_discovery->leads->0','is',null)
+            .or('photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.' + retryCutoff)
+          retryQuery = item.photo_discovery_attempted_at == null
+            ? retryQuery.is('photo_discovery_attempted_at', null)
+            : retryQuery.eq('photo_discovery_attempted_at', item.photo_discovery_attempted_at)
+          const { data: retryClaim, error: retryClaimError } = await retryQuery.select('id').maybeSingle()
+          if (retryClaimError) {
+            report.photo_discovery_import_errors++
+            report.errors.push('Photo import retry claim: ' + retryClaimError.message)
+            continue
+          }
+          if (!retryClaim) continue
+          let attached = false
+          const failures: string[] = []
+          for (const lead of batch) {
+            report.photo_discovery_import_attempted++
+            try {
+              const outcome = await importVerifiedPhoto(db,item,lead,serviceKey,cronSecret,projectUrl)
+              if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
+            } catch (error) { failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed') }
+          }
+          if (!attached && failures.length) {
+            report.photo_discovery_import_errors++
+            report.errors.push('Photo import retry for ' + item.id + ': ' + failures.join(' | ').slice(0,220))
+          }
+        }
+      }
     }
 
     runStatus = calculateAutomationRunStatus(report, { configFailure })
@@ -835,7 +1266,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
         photo_discovery_leads: report.photo_discovery_leads,
         photo_discovery_errors: report.photo_discovery_errors,
         photo_discovery_deferred: report.photo_discovery_deferred,
+        photo_discovery_import_attempted: report.photo_discovery_import_attempted,
+        photo_discovery_imported: report.photo_discovery_imported,
+        photo_discovery_import_errors: report.photo_discovery_import_errors,
         research_attempted: report.research_attempted,
+        research_shortlisted: report.research_shortlisted,
+        research_preview_rows: report.research_preview_rows,
+        research_authorized_selected: report.research_authorized_selected,
         research_ready: report.research_ready,
         research_held: report.research_held,
         scanned: report.scanned,
@@ -893,3 +1330,5 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return json(500, { ok: false, error: message, status: failureStatus, ...report })
   }
 })
+
+

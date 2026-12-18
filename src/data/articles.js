@@ -1,5 +1,5 @@
 import { publicSummary } from '../lib/publicArticleContent.mjs'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { PUBLIC_CATEGORIES, normalizeArticleCategory, normalizeArticleTags } from '../lib/primeCategories.mjs'
 import { resolvePublicByline } from '../lib/publicIdentity.mjs'
@@ -105,49 +105,59 @@ export function useLiveArticles() {
   const [error, setError] = useState('')
   const [usingFallback, setUsingFallback] = useState(false)
 
-  const refresh = useCallback(async () => {
-    try {
-      setLoading(true)
-      setError('')
-      setUsingFallback(false)
-      const rows = await fetchArticles()
-      setArticles(rows)
-    } catch (err) {
-      console.error('Article loading error:', err)
-      setError(err.message || 'Could not load articles.')
-      if (import.meta.env.DEV) {
-        setArticles(demoArticles)
-        setUsingFallback(true)
-      } else {
-        setArticles([])
+  const loaded = useRef(false)
+  const inflight = useRef(null)
+  const generation = useRef(0)
+  const refresh = useCallback(() => {
+    if (inflight.current) return inflight.current
+    const request = generation.current
+    if (!loaded.current) setLoading(true)
+    const work = (async () => {
+      try {
+        const rows = await fetchArticles()
+        if (generation.current !== request) return
+        setArticles(rows)
+        loaded.current = true
         setUsingFallback(false)
+        setError('')
+      } catch (err) {
+        if (generation.current !== request) return
+        console.error('Article loading error:', err)
+        setError(err.message || 'Could not load articles.')
+        if (!loaded.current && import.meta.env.DEV) {
+          setArticles(demoArticles)
+          setUsingFallback(true)
+        }
+        // Keep the last successful public response during transient errors.
+      } finally {
+        if (generation.current === request) {
+          inflight.current = null
+          setLoading(false)
+        }
       }
-    } finally {
-      setLoading(false)
-    }
+    })()
+    inflight.current = work
+    return work
   }, [])
 
   useEffect(() => {
     refresh()
-  }, [refresh])
-
-  useEffect(() => {
-    if (!supabase) return
-
-    const channel = supabase
-      .channel('published-articles')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'articles' },
-        refresh
-      )
+    const visibleRefresh = () => {
+      if (document.visibilityState !== 'hidden') refresh()
+    }
+    const timer = window.setInterval(visibleRefresh, 60_000)
+    window.addEventListener('focus', visibleRefresh)
+    document.addEventListener('visibilitychange', visibleRefresh)
+    const channel = supabase?.channel('published-articles')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'articles' }, visibleRefresh)
       .subscribe()
-
-    const onFocus = () => refresh()
-    window.addEventListener('focus', onFocus)
     return () => {
-      window.removeEventListener('focus', onFocus)
-      supabase.removeChannel(channel)
+      generation.current++
+      inflight.current = null
+      window.clearInterval(timer)
+      window.removeEventListener('focus', visibleRefresh)
+      document.removeEventListener('visibilitychange', visibleRefresh)
+      if (channel) supabase.removeChannel(channel)
     }
   }, [refresh])
 

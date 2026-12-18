@@ -63,3 +63,4 @@ export function assessPublisherEvidence(sources, publishers, originalSourceId, p
   const words = accepted.reduce((sum, evidence) => sum + evidenceWordCount(evidence.text), 0)
   return {accepted, rejected, domains: [...domains], words, ready: accepted.length >= 2 && domains.size >= 2 && words >= 300}
 }
+

@@ -14,7 +14,8 @@ export function calculateAutomationRunStatus(report = {}, { configFailure = fals
     'editorial_work_created',
     'publication_scheduled',
     'research_ready',
-    'photo_discovery_leads'
+    'photo_discovery_leads',
+    'photo_discovery_imported'
   ].some(key => count(key) > 0)
 
   if (configFailure) return madeProgress ? 'partial' : 'failed'
@@ -25,6 +26,8 @@ export function calculateAutomationRunStatus(report = {}, { configFailure = fals
     'retried',
     'local_jobs_pending',
     'photo_discovery_errors',
+    'photo_discovery_deferred',
+    'photo_discovery_import_errors',
     'research_held',
     'publication_held',
     'publication_awaiting_readiness',
@@ -33,3 +36,4 @@ export function calculateAutomationRunStatus(report = {}, { configFailure = fals
 
   return needsFollowUp ? 'partial' : 'success'
 }
+

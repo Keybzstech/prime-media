@@ -1,4 +1,4 @@
-import { canExtractResearchText, plainText, evidenceWordCount } from './researchEligibility.mjs'
+import { approvedResearchPublisher, canExtractResearchText, plainText, evidenceWordCount } from './researchEligibility.mjs'
 // No network or credentials in these pure helpers. Discovery leads are never evidence.
 const stop = new Set('the a an and in of on for at to from by with as is are was were be been has have had this that said says will after before over under into kenya kenyans news'.split(' '))
 const terms = value => [...new Set((String(value || '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(t=>!stop.has(t)))];
@@ -20,12 +20,31 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
  }
  return out;
 }
-export function selectResearchEvidence(sources, original) {
+// Short summaries are permissible leads ONLY for a publisher whose full-text extraction
+// has already been explicitly authorized. They must not count as source evidence.
+export function mayExamineArticleCandidate(source, excerpt) {
+ return approvedResearchPublisher(source) && (canExtractResearchText(source) || evidenceWordCount(excerpt) >= 25);
+}
+export function evidenceCandidatePriority(source) { return canExtractResearchText(source) ? 1 : 0; }
+
+// First normalize admissible evidence without discarding same-publisher alternatives.
+// The final registry assessment must reject unauthorized candidates before deduplicating.
+export function rankResearchEvidence(sources, original) {
  const orig=safeUrl(original); if(!orig || !Array.isArray(sources))return [];
- const domains=new Set(),urls=new Set(),texts=[], selected=[];
+ const candidates=[];
  for(const s of sources) {
   const u=safeUrl(s?.url), text=plainText(s?.text);
-  if(!u || domain(u)===domain(orig) || domains.has(domain(u)) || urls.has(u.href) || !['approved_rss_excerpt','authorized_article_text'].includes(s.evidence_type) || !s.source_id || !text || evidenceWordCount(text)<25)continue;
+  if(!u || !sourceResearchUrlAllowed(u.href) || (requiresArticleLicense(u.href) && s?.evidence_type!=='authorized_article_text') || domain(u)===domain(orig) || !['approved_rss_excerpt','authorized_article_text'].includes(s?.evidence_type) || !s.source_id || evidenceWordCount(text)<25)continue;
+  candidates.push({...s,text});
+ }
+ // Retain the richest eligible text first; authorized article type breaks ties.
+ return candidates.sort((a,b)=>evidenceWordCount(b.text)-evidenceWordCount(a.text) || Number(b.evidence_type==='authorized_article_text')-Number(a.evidence_type==='authorized_article_text'));
+}
+export function selectResearchEvidence(sources, original) {
+ const domains=new Set(),urls=new Set(),texts=[], selected=[];
+ for(const s of rankResearchEvidence(sources,original)) {
+  const u=safeUrl(s.url),text=s.text;
+  if(!u || domains.has(domain(u)) || urls.has(u.href))continue;
   const a=new Set(terms(text)); if(texts.some(b=>{let overlap=0;for(const x of a)if(b.has(x))overlap++;return a.size>=8&&b.size>=8&&overlap/Math.min(a.size,b.size)>=0.82}))continue;
   domains.add(domain(u));urls.add(u.href);texts.push(a);selected.push({...s,text});
  }
@@ -40,10 +59,62 @@ export function rssEvidenceReady(sources, original) {
 export function authorizedDiscoveryTargets(leads, sources, original) {
  const orig=safeUrl(original), seen=new Set(), result=[];
  for(const lead of leads || []) {
-  const u=safeUrl(lead.url); if(!u || !orig || domain(u)===domain(orig) || u.hostname==='news.google.com')continue;
+  const u=safeUrl(lead.url); if(!u || !orig || !sourceResearchUrlAllowed(u.href) || domain(u)===domain(orig) || u.hostname==='news.google.com')continue;
   const source=(sources || []).find(s=>{const h=safeUrl(s.source_homepage);return s.enabled===true && s.usage_permission==='approved' && h && h.hostname.replace(/^www\./,'')===u.hostname.replace(/^www\./,'') && s.source_type==='rss' && canExtractResearchText(s);});
   if(!source || seen.has(domain(u)))continue;
   seen.add(domain(u));result.push({lead,source,url:u.href});if(result.length>=4)break;
  }
  return result;
 }
+
+// Only actual SciDev news reports enter automated evidence selection. Opinion, sponsored,
+// feature and other paths remain for human review; unrelated publishers keep existing rules.
+export function isMongabayArticle(raw) {
+ const u=safeUrl(raw);return Boolean(u && u.hostname.toLowerCase().replace(/^www\./,'')==='news.mongabay.com');
+}
+export function requiresArticleLicense(raw) {
+ const u=safeUrl(raw);return Boolean(u && (u.hostname.toLowerCase().replace(/^www\./,'')==='scidev.net' || isMongabayArticle(raw)));
+}
+export function mongabayArticleAllowed(section, byline, rightsUrl, articleText, articleClass='') {
+ const rights=safeUrl(rightsUrl);
+ if (!rights || rights.hostname!=='news.mongabay.com' || rights.pathname.replace(/\/$/,'')!=='/copyright/creative-commons') return false;
+ if (String(section||'').trim().toLowerCase()!=='environmental news' || !String(byline||'').trim()) return false;
+ if (/(?:category|topic)-(?:commentary|opinion|sponsored|advertorial|partner-content)\b/i.test(articleClass)) return false;
+ // Fail closed for recognizable third-party/limited license notices. This is a
+ // conservative automatic screen, not a substitute for editorial rights review.
+ return !/(?:all rights reserved|non[- ]commercial(?: use| purposes)? only|CC BY-NC|creativecommons\.org\/licenses\/by-nc|originally published (?:by|in|on)|republished (?:from|with permission|under)|reprinted (?:from|with permission)|sponsored content|paid partnership)/i.test(String(articleText||''));
+}
+export function sourceResearchUrlAllowed(raw) {
+ const u=safeUrl(raw);if(!u)return false;
+ if (isMongabayArticle(u.href)) return /^\/20\d{2}\/(?:0[1-9]|1[0-2])\/[a-z0-9][a-z0-9-]+\/?$/i.test(u.pathname);
+ return !requiresArticleLicense(u.href) || /^\/(?:global|sub-saharan-africa)\/news\/[^/]+\/?$/i.test(u.pathname);
+}
+export function hasSciDevArticleLicense(value) {
+ const text=plainText(value).toLowerCase();
+ return /republish this article/.test(text) && /creative commons attribution licen[cs]e/.test(text) && /credit our authors/.test(text) && /credit scidev\.net/.test(text) && !/(?:not licensed|not permitted|all rights reserved|no derivatives|non[- ]commercial)/.test(text);
+}
+// Use only publication dates from structured Article/WebPage records bound to the same URL.
+// Updated/modified dates are deliberately excluded; malformed/unrelated JSON is ignored.
+export function structuredPublicationDate(scripts, pageUrl) {
+ const identity=raw=>{const u=safeUrl(raw);return u?u.hostname.toLowerCase().replace(/^www\./,'')+u.pathname.replace(/\/$/,''):''};
+ const expected=identity(pageUrl);if(!expected)return '';
+ const dates=[];
+ for(const script of (Array.isArray(scripts)?scripts:[]).slice(0,12)) {
+  if(typeof script!=='string'||script.length>300000)continue;
+  let doc;try{doc=JSON.parse(script)}catch{continue}
+  const stack=[doc];let seen=0;
+  while(stack.length && seen++<300){const value=stack.pop();if(!value||typeof value!=='object')continue;
+   if(Array.isArray(value)){stack.push(...value.slice(0,100));continue}
+   if(Array.isArray(value['@graph']))stack.push(...value['@graph'].slice(0,100));
+   const types=Array.isArray(value['@type'])?value['@type']:[value['@type']];
+   if(!types.some(t=>['Article','NewsArticle','ReportageNewsArticle','WebPage'].includes(t)))continue;
+   const refs=[value.url,value['@id'],typeof value.mainEntityOfPage==='string'?value.mainEntityOfPage:value.mainEntityOfPage?.['@id']];
+   if(!refs.some(ref=>identity(ref)===expected))continue;
+   const date=value.datePublished;
+   if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(date)||!Number.isFinite(Date.parse(date)))continue;
+   dates.push({date:new Date(Date.parse(date)).toISOString(),priority:types.some(t=>t!=='WebPage')?0:1});
+  }
+ }
+ dates.sort((a,b)=>a.priority-b.priority);return dates[0]?.date || '';
+}
+

@@ -30,11 +30,18 @@ function fetchedSourceImages(item){
   }]
  })
 }
-export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,recoveryMode=false,initialCandidates=EMPTY_CANDIDATES,autoAttachSaved=false}){
+export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,recoveryMode=false,initialCandidates=EMPTY_CANDIDATES,autoAttachSaved=false,initialOpen=false}){
  const [query,setQuery]=useState(imageQuery(item.title,[item.summary,item.source_name,item.category,item.location,Array.isArray(item.tags)?item.tags.join(' '):item.tags].filter(Boolean).join(' '))),[rows,setRows]=useState(()=>Array.isArray(item?.photo_discovery?.leads)?item.photo_discovery.leads:[]),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[selected,setSelected]=useState(null),[context,setContext]=useState(''),[saving,setSaving]=useState(false),[providers,setProviders]=useState({commons:true,openverse:true,tavily:false}),[manual,setManual]=useState(blank),[webRows,setWebRows]=useState([])
  const [previews,setPreviews]=useState({}),[dimensions,setDimensions]=useState({}),[previewErrors,setPreviewErrors]=useState({})
  const lock=useRef(false), blocked=busy||saving||disabled
  const sourceCandidates=fetchedSourceImages(item)
+ const discoverySignature=JSON.stringify(item?.photo_discovery?.leads || [])
+ const candidateSignature=JSON.stringify(initialCandidates)
+ const itemId=item?.id
+ useEffect(()=>{
+  setSelected(null)
+  setQuery(newsPhotoQueries(item)[0] || '')
+ },[itemId])
  useEffect(()=>{
   const persisted=(Array.isArray(initialCandidates)?initialCandidates:[]).map(row=>({
    id:String(row.provider_id||row.id),
@@ -54,9 +61,7 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
    score:Number(row.relevance_score)||0
   })).filter(row=>publicHttps(row.url)&&publicHttps(row.page))
   setRows(persisted.length?persisted:(Array.isArray(item?.photo_discovery?.leads)?item.photo_discovery.leads:[]))
-  setSelected(null)
-  setQuery(newsPhotoQueries(item)[0] || '')
- },[item?.id,item?.title,item?.summary,item?.source_name,item?.category,item?.location,item?.tags,item?.photo_discovery,initialCandidates])
+ },[itemId,discoverySignature,candidateSignature])
  const savedAutoAttempt = useRef(new Set())
 
  useEffect(() => {
@@ -279,7 +284,7 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
     setSaving(false)
   }
 } function prepareManual(){try{select(externalCandidate(manual));setMessage('External candidate ready. Review the source, licence, credit and relevance before importing.')}catch(e){setMessage(e.message)}}
- return <details style={{border:'1px solid #93c5fd',borderRadius:10,padding:12}}><summary style={{fontWeight:700,cursor:'pointer'}}>Phase 17D.3 · Multi-source news photograph discovery</summary>
+ return <details open={initialOpen || undefined} style={{border:'1px solid #93c5fd',borderRadius:10,padding:12}}><summary style={{fontWeight:700,cursor:'pointer'}}>Phase 17D.3 · Multi-source news photograph discovery</summary>
  <p>Search Commons and Openverse in the dashboard, or open Google Images, Pinterest and other providers. Use short subject keywords. Search results are not evidence of image rights or event date.</p>
  {!recoveryMode&&item.review_status==='pending'&&!item.published_article_id&&!item.selected_media_id&&
  <button type="button" className="admin-button admin-primary" disabled={blocked} onClick={findBestPhoto}>

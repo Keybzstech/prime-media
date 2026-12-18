@@ -153,6 +153,31 @@ async function fetchPublishedArticles() {
     rows.push(...batch)
     if (batch.length < 500) break
   }
+  // Match the live feed's historical-photo fallback. The public view exposes
+  // only eligible linked media, so no private ingestion photographs are used.
+  const missing = rows.filter(row => !String(row.hero_image || '').trim() && !String(row.featured_image || '').trim())
+  const byId = new Map(missing.map(row => [String(row.id), row]))
+  for (let offset = 0; offset < missing.length; offset += 50) {
+    const view = new URL(`${supabaseUrl}/rest/v1/v_newsroom_public_article_featured_media`)
+    view.searchParams.set('select', 'article_id,object_path,alt_text')
+    view.searchParams.set('article_id', 'in.(' + missing.slice(offset, offset + 50).map(row => row.id).join(',') + ')')
+    try {
+      const response = await fetch(view, {
+        headers: { apikey: publishableKey, Authorization: `Bearer ${publishableKey}`, Accept: 'application/json' }
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      for (const media of await response.json()) {
+        const row = byId.get(String(media.article_id))
+        if (row && media.object_path) {
+          row.hero_image = `${supabaseUrl}/storage/v1/object/public/news-images/${String(media.object_path).split('/').map(encodeURIComponent).join('/')}`
+          row.hero_image_alt = media.alt_text || row.hero_image_alt || ''
+        }
+      }
+    } catch (error) {
+      console.warn('[prerender] Linked public photographs unavailable:', error.message)
+      break
+    }
+  }
   return rows
 }
 
@@ -196,7 +221,7 @@ async function main() {
       summary: row.summary || row.seo_description || '',
       category: row.category || '',
       author: row.author_name || row.author || 'Prime Media Editorial Desk',
-      image: row.hero_image || row.featured_image || '',
+      image: String(row.hero_image || '').trim() || String(row.featured_image || '').trim() || '',
       hero_image_alt: row.hero_image_alt || '',
       tags: Array.isArray(row.tags) ? row.tags : [],
       datePublished: row.published_at || row.created_at || '',

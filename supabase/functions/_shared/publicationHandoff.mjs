@@ -14,3 +14,4 @@ export async function processTrustedPublicationBatch(db, settings, limit = 1) {
   }
   return { scheduled: data.scheduled, held: data.held, awaiting_readiness: data.awaiting_readiness, skipped: data.skipped }
 }
+

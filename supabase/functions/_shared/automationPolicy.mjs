@@ -22,3 +22,99 @@ export function chooseAutomatedDraftAction(mode, item) {
     ? 'generate_article_draft'
     : null
 }
+
+// A paid search is never implicitly enabled by the scheduled worker.
+export function scheduledResearchPayload(itemId, paidEnabled) {
+  return { item_id: itemId, allow_paid_research: paidEnabled === true, free_only: paidEnabled !== true }
+}
+
+// Keep a fresh-news lane and an old-backlog lane; do not process the same ID twice.
+// Paid-enabled runs retain the existing maximum of one candidate.
+export function selectResearchBatch(newest, oldest, paidEnabled) {
+  const limit = paidEnabled === true ? 1 : 2
+  const picked = []
+  const seen = new Set(), urls = new Set()
+  for (const candidate of [...newest, ...oldest]) {
+    if (!candidate?.id || seen.has(candidate.id)) continue
+    const url = String(candidate.original_url || "").trim()
+    if (url && urls.has(url)) continue
+    seen.add(candidate.id)
+    if (url) urls.add(url)
+    picked.push(candidate)
+    if (picked.length === limit) break
+  }
+  return picked
+}
+
+
+// Scheduling hints, never evidence or publication authorization. Restrict
+// previews to metadata from the currently approved source registry.
+const RESEARCH_STOP = new Set('the a an and for from with into over after before says said about news this that these those has have had will was were are is be been of in on at to as by it its his her their our your amid latest today kenya kenyans'.split(' '))
+function previewWords(value) {
+  return new Set((String(value || '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(x => !RESEARCH_STOP.has(x)))
+}
+function previewHost(value) {
+  try {
+    const u = new URL(value)
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return ''
+    return u.hostname.toLowerCase().replace(/^www\./, '')
+  } catch { return '' }
+}
+function publisherDomain(host) {
+  const labels = host.split('.')
+  const multi = new Set(['co.ke','or.ke','go.ke','co.uk','org.uk','gov.uk','com.au','co.za','co.ug','co.tz','com.ng','co.in','com.gh','org.au','co.nz'])
+  return labels.slice(multi.has(labels.slice(-2).join('.')) ? -3 : -2).join('.')
+}
+export function authorizedResearchSource(source) {
+  const reference = String(source?.rights_reference || '').trim()
+  return Boolean(source?.id && source.enabled === true && source.usage_permission === 'approved' &&
+    source.full_text_research_allowed === true && ['approved','partial'].includes(source.rights_status) &&
+    reference && (!/^[a-z][a-z0-9+.-]*:\/\//i.test(reference) || previewHost(reference)))
+}
+function previewPublisher(source, url) {
+  if (!source?.id || source.enabled !== true || source.usage_permission !== 'approved' || source.rights_status === 'revoked') return ''
+  const host = previewHost(url)
+  return host && host === previewHost(source.source_homepage) ? publisherDomain(host) : ''
+}
+export function rankResearchQueueCandidates(candidates, history, sources) {
+  const registry = new Map((sources || []).map(source => [source.id, source]))
+  const previews = (history || []).map(row => {
+    const source = registry.get(row.source_id)
+    const domain = previewPublisher(source, row.original_url)
+    const time = Date.parse(row.source_published_at || '')
+    const excerpt = String(row.source_excerpt || '').replace(/<[^>]*>/g, ' ').trim()
+    const titleTerms = previewWords(row.title)
+    const words = excerpt ? excerpt.split(/\s+/).length : 0
+    return { row, domain, time, words, titleTerms, authorized: authorizedResearchSource(source) }
+  }).filter(x => x.domain && Number.isFinite(x.time))
+  const seen = new Set()
+  return (candidates || []).filter(item => item?.id && !seen.has(item.id) && seen.add(item.id)).map((item, index) => {
+    const source = registry.get(item.source_id)
+    const domain = previewPublisher(source, item.original_url)
+    const time = Date.parse(item.source_published_at || '')
+    const terms = previewWords(item.title)
+    const matches = new Map()
+    if (domain && Number.isFinite(time) && terms.size >= 3) {
+      for (const entry of previews) {
+        if (entry.row.id === item.id || entry.domain === domain || Math.abs(entry.time-time)>3*86400000 ||
+            (!entry.authorized && entry.words<25)) continue
+        let overlap = 0
+        for (const term of terms) if (entry.titleTerms.has(term)) overlap++
+        if (overlap<2 || overlap/terms.size<0.5) continue
+        const weight = entry.authorized ? 2 : 1
+        matches.set(entry.domain, Math.max(matches.get(entry.domain)||0,weight))
+      }
+    }
+    // Distinct plausible publishers outrank sole-source prospects. A primary
+    // extraction authorization is only a tie-break; it adds no evidence.
+    return { item, index, domains: matches.size, weight: [...matches.values()].reduce((a,b)=>a+b,0), authorized: authorizedResearchSource(source) }
+  }).sort((a,b)=>Math.min(b.domains,3)-Math.min(a.domains,3) || Math.min(b.weight,6)-Math.min(a.weight,6) ||
+    Number(b.authorized)-Number(a.authorized) || a.index-b.index).map(x=>x.item)
+}
+// Old, uncorroborated reports remain visible, but no longer crowd out new
+// stories by repeatedly retrying each day. No permanent hold or deletion.
+export function researchHoldRetryMinutes(item, now = Date.now()) {
+  const event = Date.parse(item?.source_published_at || item?.fetched_at || '')
+  if (!Number.isFinite(event) || now-event < 7*86400000) return 1440
+  return now-event >= 21*86400000 ? 10080 : 4320
+}
