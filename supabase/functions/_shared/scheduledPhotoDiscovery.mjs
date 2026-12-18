@@ -1,3 +1,4 @@
+import { newsPhotoQueries } from './photoQueryPlan.mjs'
 export const MIN_RELEVANCE_SCORE = 2
 
 const stop = new Set(`the a an of in on to for and or as at by from with is are was were after before over new latest news says said has have had who what when where why how its their his her this that these those about into amid during against from report reports according alleged accused former official officials president governor minister say live update updates today yesterday announced announces hopes calls bid appeal visit visits visiting workers state go-slow looks set survive risks mount but however expected remain position company's company companies following moving align following will would could should been being it its they them their he she we our you your`.toLowerCase().split(/\s+/))
@@ -315,10 +316,15 @@ export function historicalImageQueries(article = {}) {
   // Preserve the headline as a contiguous search phrase.
   // Explicit article-slug terms preserve locations and other story-specific subjects.
   const slugWords = slugTerms(article).map(normalizeToken)
+  const clinicalText = `${title} ${context}`.toLowerCase()
+  const clinicalVisualTerms = /\b(fetus|foetus|fetal|foetal|prenatal|antenatal|gestation|embryo|ultrasound|womb|prenatal care|antenatal care|pregnancy development)\b/.test(clinicalText)
+    ? ['fetus', 'fetal development', 'prenatal ultrasound', 'medical illustration']
+    : []
 
   const primary = uniqueTerms([
     ...titleTerms,
     ...slugWords,
+    ...clinicalVisualTerms,
     ...entityTerms,
     ...acronyms,
     ...contextTerms
@@ -329,13 +335,21 @@ export function historicalImageQueries(article = {}) {
   // Keep named subjects first, then use concise context and remaining topic terms.
   const secondary = uniqueTerms([
     ...entityTerms,
+    ...clinicalVisualTerms,
     ...acronyms,
     ...contextTerms.slice(0, 5),
     ...titleTerms.filter(term => !titleEntityTokens.has(term)).slice(0, 4),
     ...slugWords
   ], 12).join(' ')
 
-  return [...new Set([primary, secondary].filter(query => query.length >= 3))].slice(0, 2)
+  // Third fallback searches only named entities and explicit visual-topic terms.
+  // This avoids repeating a long headline that image catalogues cannot match.
+  const entityOnly = uniqueTerms([
+    ...entityTerms,
+    ...clinicalVisualTerms,
+    ...acronyms
+  ], 8).join(' ')
+  return [...new Set([primary, secondary, entityOnly].filter(query => query.length >= 3))].slice(0, 3)
 }
 
 const locationContextNouns = new Set([
@@ -407,6 +421,9 @@ export function scorePhotoRelevance(article, candidateTitle, candidateDescriptio
   const contextMatches = [...contextual].filter(token =>
     !entityTokens.has(token) && candidateAll.has(token)
   )
+  const clinicalText = `${title} ${context}`.toLowerCase()
+  const requestedClinicalVisual = /\b(fetus|foetus|fetal|foetal|prenatal|antenatal|gestation|embryo|ultrasound|womb|prenatal care|antenatal care|pregnancy development)\b/.test(clinicalText)
+  const candidateClinicalVisual = /\b(fetus|foetus|fetal|foetal|embryo|ultrasound|prenatal|womb|gestation)\b/i.test(`${candidateTitle} ${candidateDescription}`)
 
   const subjectMatchesInTitle = subjectGroups.filter(group =>
     containsPhrase(candidateTitle, group.join(' '))
@@ -436,9 +453,10 @@ export function scorePhotoRelevance(article, candidateTitle, candidateDescriptio
       titleMatches.length >= Math.min(2, minimum)
   }
 
+  if (requestedClinicalVisual && candidateClinicalVisual && (headlineMatches.length >= 1 || contextMatches.length >= 1)) relevant = true
   if (!relevant) return 0
 
-  const score = titleMatches.length * 4 +
+  const score = (requestedClinicalVisual && candidateClinicalVisual ? 12 : 0) + titleMatches.length * 4 +
     headlineMatches.length * 2 +
     contextMatches.length +
     subjectMatchesInTitle * 6 +
@@ -522,7 +540,7 @@ function merge(groups) {
 
 let nextProviderRequestAt = 0
 let providerPacingQueue = Promise.resolve()
-const PROVIDER_REQUEST_INTERVAL_MS = 1200
+const PROVIDER_REQUEST_INTERVAL_MS = 5000
 // Per warm worker and transport. Separate catalogues never block one another.
 const pauses = new WeakMap()
 export function providerReady(provider, transport = fetch, now = Date.now()) {
@@ -669,7 +687,7 @@ export async function discoverPhotoLeads(input, fetcher = fetch) {
   const context = [item.sourceName, item.source_name, item.sourceExcerpt, item.source_excerpt, item.category, item.location, item.tags]
     .flatMap(value => Array.isArray(value) ? value : [value])
     .filter(Boolean).join(' ').slice(0, 1200)
-  const queries = queryVariants(title, originalUrl, context)
+  const queries = newsPhotoQueries(item)
   const query = queries[0] || ''
   if (query.length < 3) return { status: 'no_query', query, queries, leads: [], providers: {}, requires_editor_selection: true }
 

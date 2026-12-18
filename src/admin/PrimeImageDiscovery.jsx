@@ -1,9 +1,11 @@
+import {newsPhotoQueries} from '../../supabase/functions/_shared/photoQueryPlan.mjs'
 import {useState,useRef,useEffect} from 'react'
 import PrimeMediaLibrary from './PrimeMediaLibrary.jsx'
 import {rankWeb} from './PrimeMediaLibrary.mjs'
 import {supabase} from '../supabaseClient'
 import {imageQuery,searchImages,searchOpenverse,combineCandidates,externalCandidate,publicHttps,imageNote,searchLinks} from './PrimeImageDiscovery.mjs'
 const blank={title:'',url:'',page:'',author:'',kind:'by',version:'4.0',width:'',height:''}
+import {scorePhotoRelevance,verifiedLicense} from '../../supabase/functions/_shared/scheduledPhotoDiscovery.mjs'
 const EMPTY_CANDIDATES=[]
 function fetchedSourceImages(item){
  const raw=Array.isArray(item?.source_images)?item.source_images:[]
@@ -53,7 +55,7 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
   })).filter(row=>publicHttps(row.url)&&publicHttps(row.page))
   setRows(persisted.length?persisted:(Array.isArray(item?.photo_discovery?.leads)?item.photo_discovery.leads:[]))
   setSelected(null)
-  setQuery(imageQuery(item?.title,[item?.summary,item?.source_name,item?.category,item?.location,Array.isArray(item?.tags)?item.tags.join(' '):item?.tags].filter(Boolean).join(' ')))
+  setQuery(newsPhotoQueries(item)[0] || '')
  },[item?.id,item?.title,item?.summary,item?.source_name,item?.category,item?.location,item?.tags,item?.photo_discovery,initialCandidates])
  function select(c){setSelected(c);setContext('')}
  async function search(){if(lock.current||disabled)return;const q=query.trim();if(q.length<3){setMessage('Enter a short subject or location.');return}lock.current=true;setBusy(true);setRows([]);setWebRows([]);setPreviews({});setDimensions({});setPreviewErrors({});select(null);setMessage('Searching selected providers…');try{
@@ -62,6 +64,107 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
   const results=await Promise.allSettled(jobs.map(([,run])=>run()));const good=[],status=[];results.forEach((r,i)=>{const name=jobs[i][0];if(r.status==='fulfilled'){status.push(`${name}: ${r.value.length} result(s)${name==='Tavily'&&!r.value.length?' (optional provider unavailable or no matches)':''}`);if(name==='Tavily')setWebRows(r.value);else good.push(r.value.map(c=>({...c,provider:c.provider||(name==='Commons'?'Wikimedia Commons':name)})));}else status.push(`${name}: ${r.reason?.message||'request failed'}`)});const merged=combineCandidates(good);setRows(merged);setMessage(status.join(' · ')+((merged.length||results.some((r,i)=>jobs[i][0]==='Tavily'&&r.status==='fulfilled'&&r.value.length))?' — Inspect original licences and context.':' — Try a shorter query or direct search links.'))
  }catch(e){setMessage(e.message)}finally{lock.current=false;setBusy(false)}}
  async function save(){if(lock.current||disabled||!context||!selected?.usable)return;lock.current=true;setSaving(true);try{await onSave(item,imageNote(selected,context));setMessage('Photo plan saved to private review notes. No image attached or published.')}catch(e){setMessage(e.message)}finally{lock.current=false;setSaving(false)}}
+ async function findBestPhoto(){
+  if(lock.current || blocked || recoveryMode ||
+     item.review_status !== 'pending' ||
+     item.published_article_id || item.selected_media_id) return
+
+  lock.current = true
+  setBusy(true)
+  setSelected(null)
+
+  try {
+
+   const queries = newsPhotoQueries(item, query)
+
+   const original = new Set(sourceCandidates.map(c => c.url))
+
+   const rank = candidates => candidates.filter(c =>
+     c.usable === true &&
+     !original.has(c.url) &&
+     ['Wikimedia Commons','Openverse'].includes(c.provider) &&
+     publicHttps(c.url) &&
+     publicHttps(c.page) &&
+     verifiedLicense(c.licence,c.licenceUrl) &&
+     Number(c.width) >= 1200 &&
+     Number(c.height) >= 400 &&
+     scorePhotoRelevance(item,c.title,c.description) >= 18
+   ).sort((a,b) =>
+     scorePhotoRelevance(item,b.title,b.description) -
+     scorePhotoRelevance(item,a.title,a.description)
+   )
+
+   let collected = [...rows]
+   let matches = rank(collected)
+   let available = ['commons','openverse']
+   const outcomes = []
+
+   for(const q of queries){
+
+    if(matches.length || !available.length) break
+
+    setMessage('Searching: ' + q)
+
+    const active = [...available]
+
+    const results = await Promise.allSettled(
+      active.map(provider =>
+        provider === 'commons'
+          ? searchImages(q,undefined,item)
+          : searchOpenverse(q,undefined,item)
+      )
+    )
+
+    results.forEach((result,index)=>{
+      const provider = active[index]
+
+      if(result.status === 'fulfilled'){
+        collected.push(...result.value)
+        outcomes.push(provider + ': ' + result.value.length + ' matches')
+      } else {
+        available = available.filter(p => p !== provider)
+        outcomes.push(provider + ': ' + (result.reason?.message || 'Unavailable'))
+      }
+    })
+
+    collected = combineCandidates([collected])
+    setRows(collected)
+    matches = rank(collected)
+   }
+
+   if(matches.length){
+     setSelected({
+       ...matches[0],
+       autoAttach:true,
+       autoToken:String(Date.now())
+     })
+
+     setMessage('Relevant photograph found. Verifying and importing...')
+     return
+   }
+
+   const fallback = sourceCandidates.find(c =>
+     c.usable && c.url && c.page
+   )
+
+   if(fallback){
+     setSelected(fallback)
+     setMessage('Alternative search unsuccessful. Authorized original photograph selected for review and import.')
+     return
+   }
+
+   setMessage(
+     'No eligible replacement found. Original image remains an editorial reference. ' +
+     outcomes.join(' | ')
+   )
+
+  }catch(error){
+    setMessage(error.message)
+  }finally{
+    lock.current=false
+    setBusy(false)
+  }
+ }
  async function attachMedia(photo, provenance = {}) {
   if (lock.current) {
     throw new Error('Another image operation is in progress. Please wait.')
@@ -83,7 +186,7 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
   setSaving(true)
 
   try {
-    await onSelectMedia(item, {...photo, candidate_record_id:provenance.candidateRecordId||null})
+    await onSelectMedia(item, {...photo, candidate_record_id:provenance.candidateRecordId||null,automatic_photo:provenance.automatic===true})
 
     setMessage(
       `${recoveryMode ? 'Photograph linked to published article' : 'Photograph linked to queue'}. Media ID: ${photo.hero_image_media_id}`
@@ -101,6 +204,10 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
 } function prepareManual(){try{select(externalCandidate(manual));setMessage('External candidate ready. Review the source, licence, credit and relevance before importing.')}catch(e){setMessage(e.message)}}
  return <details style={{border:'1px solid #93c5fd',borderRadius:10,padding:12}}><summary style={{fontWeight:700,cursor:'pointer'}}>Phase 17D.3 · Multi-source news photograph discovery</summary>
  <p>Search Commons and Openverse in the dashboard, or open Google Images, Pinterest and other providers. Use short subject keywords. Search results are not evidence of image rights or event date.</p>
+ {!recoveryMode&&item.review_status==='pending'&&!item.published_article_id&&!item.selected_media_id&&
+ <button type="button" className="admin-button admin-primary" disabled={blocked} onClick={findBestPhoto}>
+ {busy?'Finding photograph...':'Find and attach photograph'}
+ </button>}
  {sourceCandidates.length>0&&<section style={{margin:'12px 0',padding:12,border:'1px solid #cbd5e1',borderRadius:8}}>
   <h4 style={{margin:'0 0 6px'}}>Photographs already fetched from this article ({sourceCandidates.length})</h4>
   <p style={{fontSize:12,margin:'0 0 10px',color:'#475569'}}>These photographs were discovered in the original publisher feed. Their presence in a public feed does not make them public domain. They can only be imported when the publisher image-reuse permission is explicitly approved. Prefer verified public-domain or eligible openly licensed alternatives.</p>
@@ -110,6 +217,28 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
     <strong style={{fontSize:13}}>{c.title}</strong>
     <small>Publisher source · rights not verified</small>
     <a href={c.url} target="_blank" rel="noopener noreferrer">Inspect original photograph</a>
+
+<button
+ type="button"
+ className="admin-button admin-light"
+ onClick={async()=>{
+  try{
+   await navigator.clipboard.writeText(c.url)
+   setMessage('Image URL copied. Open Google Images and paste the URL into Search by image.')
+  }catch{
+   setMessage('Open the original photograph and copy its URL manually.')
+  }
+ }}>
+ Copy image URL
+</button>
+
+<a
+ href="https://images.google.com/"
+ target="_blank"
+ rel="noopener noreferrer"
+ className="admin-button admin-light">
+ Reverse image search
+</a>
     <button type="button" className="admin-button admin-light" disabled={!c.usable||blocked} onClick={()=>select(c)}>{selected?.id===c.id?'Selected':c.usable?'Select authorised photograph':'Reuse not authorised'}</button>
    </article>)}
   </div>

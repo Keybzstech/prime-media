@@ -36,6 +36,186 @@ function json(status: number, body: Record<string, unknown>): Response {
   })
 }
 
+function imageProviderForUrl(input: RequestInfo | URL): 'Wikimedia Commons' | 'Openverse' | null {
+  try {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    if (url.hostname === 'commons.wikimedia.org') return 'Wikimedia Commons'
+    if (url.hostname === 'api.openverse.org') return 'Openverse'
+    return null
+  } catch { return null }
+}
+
+function retryAfterMilliseconds(value: string | null): number | null {
+  if (!value) return null
+  const seconds = Number(value)
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000)
+  const date = Date.parse(value)
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null
+}
+
+let openverseAccessToken = ''
+let openverseExpiresAt = 0
+
+async function authenticatedOpenverseFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+
+  const url = new URL(
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : input.url
+  )
+
+  if (
+    url.protocol !== 'https:' ||
+    url.hostname !== 'api.openverse.org' ||
+    url.username || url.password || url.port
+  ) {
+    throw new Error('Invalid Openverse request')
+  }
+
+  const clientId = Deno.env.get('OPENVERSE_CLIENT_ID')
+  const clientSecret = Deno.env.get('OPENVERSE_CLIENT_SECRET')
+
+  if (!clientId || !clientSecret) {
+    throw new Error('Openverse credentials missing')
+  }
+
+  if (!openverseAccessToken || Date.now() >= openverseExpiresAt) {
+    const response = await fetch(
+      'https://api.openverse.org/v1/auth_tokens/token/',
+      {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: clientId,
+          client_secret: clientSecret
+        })
+      }
+    )
+
+    if ([429, 503].includes(response.status)) return response
+
+    if (!response.ok) {
+      throw new Error('Openverse authentication HTTP ' + response.status)
+    }
+
+    const token = await response.json()
+
+    if (!token.access_token) {
+      throw new Error('Openverse token unavailable')
+    }
+
+    openverseAccessToken = token.access_token
+    openverseExpiresAt =
+      Date.now() +
+      Math.max(0, Number(token.expires_in || 300) - 30) * 1000
+  }
+
+  const headers = new Headers(init?.headers)
+  headers.set('Authorization', 'Bearer ' + openverseAccessToken)
+
+  const response = await fetch(input, {
+    ...init,
+    headers,
+    redirect: 'error'
+  })
+
+  if (response.status === 401) {
+    openverseAccessToken = ''
+    openverseExpiresAt = 0
+  }
+
+  return response
+}
+async function persistentPhotoFetch(
+  db: ReturnType<typeof createClient<any>>,
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+  const provider = imageProviderForUrl(input)
+  if (!provider) throw new Error('Unregistered image provider host blocked.')
+  const { data: state, error: stateError } = await db
+    .from('newsroom_image_provider_state')
+    .select('cooldown_until,failure_count')
+    .eq('provider', provider)
+    .maybeSingle()
+  if (stateError) throw new Error(`Could not check ${provider} provider cooldown: ${stateError.message}`)
+  const until = state?.cooldown_until ? Date.parse(state.cooldown_until) : 0
+  if (until > Date.now()) throw new Error(`${provider} cooling down until ${new Date(until).toISOString()}`)
+
+  let response: Response
+  try {
+    response = provider === 'Openverse'
+      ? await authenticatedOpenverseFetch(input, init)
+      : await fetch(input, init)
+  } catch (error) {
+    const failures = Number(state?.failure_count || 0) + 1
+    const delay = Math.min(60 * 60_000, 5 * 60_000 * (2 ** Math.min(3, failures - 1)))
+    const now = new Date()
+    const { error: saveError } = await db.from('newsroom_image_provider_state').upsert({
+      provider, cooldown_until: new Date(now.getTime() + delay).toISOString(),
+      failure_count: failures, last_status: null,
+      last_error: (error instanceof Error ? error.message : 'Network failure').slice(0, 500),
+      last_attempt_at: now.toISOString(), updated_at: now.toISOString()
+    })
+    if (saveError) throw new Error(`Could not persist ${provider} network cooldown: ${saveError.message}`)
+    throw error
+  }
+
+  if (response.status === 429 || response.status === 503) {
+    const failures = Number(state?.failure_count || 0) + 1
+    const exponential = Math.min(6 * 60 * 60_000, 15 * 60_000 * (2 ** Math.min(5, failures - 1)))
+    const delay = Math.max(retryAfterMilliseconds(response.headers.get('retry-after')) || 0, exponential)
+    const now = new Date()
+    const { error: saveError } = await db.from('newsroom_image_provider_state').upsert({
+      provider, cooldown_until: new Date(now.getTime() + delay).toISOString(),
+      failure_count: failures, last_status: response.status,
+      last_error: `HTTP ${response.status}`,
+      last_attempt_at: now.toISOString(), updated_at: now.toISOString()
+    })
+    if (saveError) throw new Error(`Could not persist ${provider} rate-limit cooldown: ${saveError.message}`)
+    return response
+  }
+
+  if (response.ok) {
+    const payload = await response.clone().json().catch(() => null)
+    const payloadError = payload && typeof payload === 'object'
+      ? String((payload as Record<string, unknown>).error || (payload as Record<string, unknown>).detail || (payload as Record<string, unknown>).message || '')
+      : ''
+    if (/overloaded|rate.?limit|too many requests|429|quota/i.test(payloadError)) {
+      const failures = Number(state?.failure_count || 0) + 1
+      const exponential = Math.min(6 * 60 * 60_000, 15 * 60_000 * (2 ** Math.min(5, failures - 1)))
+      const retryMatch = payloadError.match(/retry after (\d+)\s*(seconds?|minutes?)/i)
+      const retryMs = retryMatch
+        ? Number(retryMatch[1]) * (/minute/i.test(retryMatch[2]) ? 60_000 : 1_000)
+        : 0
+      const now = new Date()
+      const { error: saveError } = await db.from('newsroom_image_provider_state').upsert({
+        provider, cooldown_until: new Date(now.getTime() + Math.max(exponential, retryMs)).toISOString(),
+        failure_count: failures, last_status: 429, last_error: payloadError.slice(0, 500),
+        last_attempt_at: now.toISOString(), updated_at: now.toISOString()
+      })
+      if (saveError) throw new Error(`Could not persist ${provider} catalogue cooldown: ${saveError.message}`)
+      return response
+    }
+    const { error: clearError } = await db.from('newsroom_image_provider_state').upsert({
+      provider, cooldown_until: null, failure_count: 0, last_status: response.status,
+      last_error: null, last_attempt_at: new Date().toISOString(), updated_at: new Date().toISOString()
+    })
+    if (clearError) throw new Error(`Could not clear ${provider} cooldown: ${clearError.message}`)
+  }
+  return response
+}
+
 function isoAfter(minutes: number): string {
   return new Date(Date.now() + minutes * 60_000).toISOString()
 }
@@ -46,7 +226,7 @@ function retryDelayMinutes(attempt: number): number {
 }
 
 async function updateQueueState(
-  db: ReturnType<typeof createClient>,
+  db: ReturnType<typeof createClient<any>>,
   item: QueueItem,
   values: Record<string, unknown>,
   draftAlreadySaved = false
@@ -81,6 +261,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     photo_discovery_attempted: 0,
     photo_discovery_leads: 0,
     photo_discovery_errors: 0,
+    photo_discovery_deferred: 0,
     research_attempted: 0,
     research_ready: 0,
     research_held: 0,
@@ -105,7 +286,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     fallback_used_count: 0,
     providers_used: [] as string[]
   }
-  const maxDraftsPerRun = 1
+  const maxDraftsPerRun = 2
   const scanLimit = 25
   const maxRequestsPerRun = 3
   const maxAutomationAttempts = 5
@@ -201,12 +382,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
       report.scanned++
       const action = chooseAutomatedDraftAction(settings.publishing_mode, item)
       if (!action) {
-        report.held++
-        await updateQueueState(db, item, {
-          editorial_auto_status: 'held',
-          editorial_auto_next_attempt_at: isoAfter(1440),
-          editorial_auto_last_error: 'Insufficient permitted source evidence for scheduled preparation. The item will be rechecked in 24 hours.'
-        })
+        // RSS-only items enter the independent-research stage first.
+        // Do not create a short briefing or count it as an article draft.
         continue
       }
 
@@ -319,11 +496,20 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Never interpret research candidates as independently verified facts.
     if (!configFailure) {
       try {
+        const { data: researchSources, error: researchSourcesError } = await db
+          .from('newsroom_news_sources')
+          .select('id')
+          .eq('enabled', true)
+          .eq('usage_permission', 'approved')
+          .neq('rights_status', 'revoked')
+        if (researchSourcesError) throw researchSourcesError
+        const researchSourceIds = (researchSources || []).map((source: { id: string }) => source.id)
         const { data: candidates, error: researchQueueError } = await db
           .from('newsroom_ingestion_queue')
           .select('id,title,source_id,research_attempted_at,research_status,research_evidence,rewritten_draft')
+          .in('source_id', researchSourceIds)
           .eq('review_status', 'pending')
-          .not('rewritten_draft', 'is', null)
+          .is('rewritten_draft', null)
           .is('published_article_id', null)
           .neq('research_status', 'candidate_ready')
           .eq('research_editorial_done', false)
@@ -381,7 +567,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       try {
         const {data: rows, error} = await db.from('newsroom_ingestion_queue')
           .select('id,research_editorial_attempts').eq('review_status','pending').eq('research_status','candidate_ready')
-          .not('rewritten_draft','is',null).is('published_article_id',null)
+          .is('rewritten_draft',null).is('published_article_id',null)
           .eq('research_editorial_done',false)
           .lt('research_editorial_attempts',5)
           .or(`research_editorial_due_at.is.null,research_editorial_due_at.lte.${new Date().toISOString()}`)
@@ -398,9 +584,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
           const done = res.ok && result.draft_saved === true && Boolean(result.editorial_work_id)
           const attempts = Number(candidate.research_editorial_attempts || 0) + 1
           const staleEvidence = res.status === 403 || (res.status === 422 && /research evidence|publisher authorization|research source authorization/i.test(String(result.error || ''))) 
-          const {error: updateError} = await db.from('newsroom_ingestion_queue').update({...(staleEvidence ? {research_status:'held',research_next_attempt_at:isoAfter(30),research_attempted_at:null} : {}), research_editorial_attempts: pending ? candidate.research_editorial_attempts : attempts, research_editorial_due_at:isoAfter(pending ? 2 : retryDelayMinutes(attempts)),research_editorial_error:done || pending ? null : String(result.error || `Continuation HTTP ${res.status}`).slice(0,1000)}).eq('id',candidate.id).eq('research_editorial_done',false)
+          const {error: updateError} = await db.from('newsroom_ingestion_queue').update({...(staleEvidence ? {research_status:'held',research_next_attempt_at:isoAfter(30),research_attempted_at:null} : {}), research_editorial_attempts: pending ? candidate.research_editorial_attempts : attempts, research_editorial_due_at:isoAfter(pending ? 2 : retryDelayMinutes(attempts)),research_editorial_error:done || pending ? null : String(result.error || `Continuation HTTP ${res.status}`).slice(0,1000)}).eq('id',candidate.id)
           if(updateError) throw updateError
           if(done) {
+            report.drafted++
             report.editorial_work_created++
             report.article_drafts_saved++
             if (report.approval_mode === 'automatic') report.system_authorization_pending++
@@ -417,10 +604,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
       try {
         const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString()
-        const configuredBatch = Number(Deno.env.get('PRIME_MEDIA_PHOTO_DISCOVERY_BATCH_SIZE') || 12)
-        const photoBatchSize = Number.isFinite(configuredBatch) ? Math.max(1, Math.min(12, Math.floor(configuredBatch))) : 12
+        const configuredBatch = Number(Deno.env.get('PRIME_MEDIA_PHOTO_DISCOVERY_BATCH_SIZE') || 2)
+        const photoBatchSize = Number.isFinite(configuredBatch) ? Math.max(1, Math.min(3, Math.floor(configuredBatch))) : 2
         const eligible = () => db.from('newsroom_ingestion_queue')
-          .select('id,title,original_url,source_name,source_excerpt').eq('review_status','pending')
+          .select('id,title,original_url,source_name,source_excerpt,source_images').eq('review_status','pending')
           .is('published_article_id',null).is('selected_media_id',null)
           .is('photo_discovery->leads->0',null)
           .or(`photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.${cutoff}`)
@@ -434,16 +621,20 @@ Deno.serve(async (request: Request): Promise<Response> => {
           .map(item => [item.id,item] as const)).values()).slice(0,photoBatchSize)
         for (const photoItem of photoRows || []) {
           if (!providerReady('Wikimedia Commons') && !providerReady('Openverse')) {
-            report.errors.push('Both image providers are cooling down. Remaining items deferred.')
+            report.photo_discovery_deferred += (photoRows || []).length - report.photo_discovery_attempted
             break
           }
           report.photo_discovery_attempted++
           let result
-          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt}) }
+          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_images:photoItem.source_images},(input,init)=>persistentPhotoFetch(db,input,init)) }
           catch(error) {
             result={status:'unavailable',leads:[],providers:{},error: error instanceof Error ? error.message.slice(0,200) : 'Photo provider unavailable',requires_editor_selection:true}
           }
-          if (result.status === 'unavailable') report.photo_discovery_errors++
+          if (result.status === 'unavailable') {
+            const providerErrors = Object.values(result.providers || {}).map((provider: any) => String(provider?.error || '')).join(' ')
+            if (/cooling down|provider-wide cooldown/i.test(providerErrors)) report.photo_discovery_deferred++
+            else report.photo_discovery_errors++
+          }
           const {error: saveError}=await db.from('newsroom_ingestion_queue')
             .update({photo_discovery:result,photo_discovery_attempted_at:new Date().toISOString()})
             .is('photo_discovery->leads->0',null)
@@ -468,6 +659,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         photo_discovery_attempted: report.photo_discovery_attempted,
         photo_discovery_leads: report.photo_discovery_leads,
         photo_discovery_errors: report.photo_discovery_errors,
+        photo_discovery_deferred: report.photo_discovery_deferred,
         research_attempted: report.research_attempted,
         research_ready: report.research_ready,
         research_held: report.research_held,

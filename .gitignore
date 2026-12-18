@@ -23,3 +23,6 @@ Thumbs.db
 .idea/
 
 UPLOAD-TO-GITHUB.ps1
+
+# Netlify local project state
+.netlify/

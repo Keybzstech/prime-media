@@ -157,88 +157,165 @@ function articleBodyFromFeed(item: FeedItem): string {
     .replace(/\n{3,}/g, '\n\n').trim().slice(0, 60_000)
 }
 
-function imageCandidatesFromFeed(item: FeedItem): string[] {
-  const candidates: unknown[] = []
-  const take = (entry: unknown) => {
-    if (!entry || typeof entry !== 'object') return
-    const object = entry as Record<string, unknown>
-    const url = object['@_url'] ?? object['@_href']
-    if (typeof url === 'string') candidates.push(url)
+function pmDecodeHtml(value: string): string {
+  return String(value || '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#([0-9]+);/g, (m, n) => String.fromCodePoint(parseInt(n, 10)))
+}
+
+function pmImageUrl(value: unknown, base: string): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  try {
+    const url = new URL(pmDecodeHtml(value.trim()), base)
+    if (url.protocol === 'http:') url.protocol = 'https:'
+    return publicHttpsUrl(url.href)
+  } catch {
+    return null
   }
-  for (const field of ['media:content', 'media:thumbnail', 'enclosure']) {
-    const raw = item[field]
-    for (const entry of (Array.isArray(raw) ? raw : [raw])) take(entry)
+}
+
+function pmIsBadImage(value: string): boolean {
+  try {
+    return /(?:logo|icon|sprite|pixel|avatar|favicon|placeholder|badge|spacer)/i
+      .test(new URL(value).pathname)
+  } catch {
+    return true
   }
-  // RSS feeds often embed their lead photograph inside description/content HTML
-  // instead of using media:content. Extract only image URLs; reuse rights remain
-  // controlled independently by image_permission and the secure importer.
-  for (const field of ['description', 'summary', 'content:encoded']) {
-    const html = item[field]
-    for (const fragment of (Array.isArray(html) ? html : [html])) {
-      if (typeof fragment !== 'string') continue
-      const imageTags = fragment.match(/<img\b[^>]*>/gi) || []
-      for (const tag of imageTags) {
-        const src = tag.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1]
-        if (src) candidates.push(src)
-        const srcset = tag.match(/\bsrcset\s*=\s*["']([^"']+)["']/i)?.[1]
-        if (srcset) {
-          for (const entry of srcset.split(',')) {
-            const candidate = entry.trim().split(/\s+/)[0]
-            if (candidate) candidates.push(candidate)
-          }
-        }
-      }
+}
+
+function pmAttribute(tag: string, name: string): string {
+  const match = tag.match(new RegExp(
+    `\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'
+  ))
+  return pmDecodeHtml(match?.[1] ?? match?.[2] ?? match?.[3] ?? '')
+}
+
+function pmHtmlImages(html: string, base: string): string[] {
+  const decoded = pmDecodeHtml(html)
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1')
+
+  const priority: string[] = []
+  const ordinary: string[] = []
+
+  const add = (target: string[], raw: string) => {
+    const url = pmImageUrl(raw, base)
+    if (url && !pmIsBadImage(url)) target.push(url)
+  }
+
+  for (const tag of decoded.match(/<meta\b[^>]*>/gi) || []) {
+    const key = (pmAttribute(tag, 'property') ||
+      pmAttribute(tag, 'name')).toLowerCase()
+
+    if (['og:image', 'og:image:url', 'twitter:image',
+      'twitter:image:src'].includes(key)) {
+      add(priority, pmAttribute(tag, 'content'))
     }
   }
-  const safe = candidates.map(publicHttpsUrl).filter((url): url is string => Boolean(url))
-  return [...new Set(safe)].slice(0, 5)
+
+  for (const tag of decoded.match(/<img\b[^>]*>/gi) || []) {
+    add(ordinary, pmAttribute(tag, 'src'))
+    add(ordinary, pmAttribute(tag, 'data-src'))
+    add(ordinary, pmAttribute(tag, 'data-original'))
+
+    const srcset = pmAttribute(tag, 'srcset')
+    for (const item of srcset.split(',')) {
+      const candidate = item.trim().split(/\s+/)[0]
+      if (candidate) add(ordinary, candidate)
+    }
+  }
+
+  return [...new Set([...priority, ...ordinary])].slice(0, 8)
+}
+
+function imageCandidatesFromFeed(item: FeedItem, articleUrl: string): string[] {
+  const candidates: string[] = []
+
+  const add = (entry: unknown) => {
+    if (typeof entry === 'string') {
+      const url = pmImageUrl(entry, articleUrl)
+      if (url && !pmIsBadImage(url)) candidates.push(url)
+      return
+    }
+
+    if (!entry || typeof entry !== 'object') return
+
+    const object = entry as Record<string, unknown>
+    const type = String(object['@_type'] ?? object.type ?? '').toLowerCase()
+
+    if (type && !type.startsWith('image/')) return
+
+    const raw = object['@_url'] ?? object['@_href'] ??
+      object['@_src'] ?? object.url ?? object['#text']
+
+    if (typeof raw === 'string') {
+      const url = pmImageUrl(raw, articleUrl)
+      if (url && !pmIsBadImage(url)) candidates.push(url)
+    }
+  }
+
+  for (const field of ['media:content', 'media:thumbnail', 'enclosure']) {
+    const raw = item[field]
+    for (const entry of (Array.isArray(raw) ? raw : [raw])) add(entry)
+  }
+
+  for (const field of ['description', 'summary', 'content:encoded', 'content']) {
+    const html = feedText(item[field], 100_000)
+    if (html) {
+      candidates.push(...pmHtmlImages(html, articleUrl))
+    }
+  }
+
+  return [...new Set(candidates)].slice(0, 8)
 }
 
 async function imageCandidatesFromArticlePage(articleUrl: string): Promise<string[]> {
-  const safeArticleUrl = publicHttpsUrl(articleUrl)
-  if (!safeArticleUrl) return []
-  const host = new URL(safeArticleUrl).hostname
-  if (!await publiclyResolved(host)) return []
+  let currentUrl = pmImageUrl(articleUrl, articleUrl)
+  if (!currentUrl) return []
 
-  try {
-    const response = await fetch(safeArticleUrl, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
-      headers: { Accept: 'text/html,application/xhtml+xml;q=0.9' }
-    })
-    if (!response.ok || response.status >= 300 && response.status < 400) return []
-    const html = await readLimited(response, 1_000_000)
-    const found: string[] = []
-    const tags = html.match(/<(?:meta|img)\b[^>]*>/gi) || []
-    for (const tag of tags) {
-      const attribute = (name: string) => tag.match(new RegExp('\\b' + name + '\\s*=\\s*["\\\']([^"\\\']+)["\\\']', 'i'))?.[1] || ''
-      const tagName = tag.slice(1).match(/^[a-z]+/i)?.[0]?.toLowerCase() || ''
-      if (tagName === 'meta') {
-        const key = (attribute('property') || attribute('name') || attribute('itemprop')).toLowerCase()
-        if (['og:image', 'og:image:url', 'twitter:image', 'twitter:image:src', 'image'].includes(key)) {
-          const value = attribute('content')
-          if (value) found.push(value)
-        }
-      } else {
-        const src = attribute('src') || attribute('data-src') || attribute('data-original')
-        if (src) found.push(src)
-        const srcset = attribute('srcset')
-        if (srcset) for (const item of srcset.split(',')) {
-          const value = item.trim().split(/\\s+/)[0]
-          if (value) found.push(value)
-        }
+  for (let hop = 0; hop <= 3; hop++) {
+    const host = new URL(currentUrl).hostname
+    if (!await publiclyResolved(host)) return []
+
+    try {
+      const response = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(9000),
+        headers: { Accept: 'text/html,application/xhtml+xml;q=0.9' }
+      })
+
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        if (hop === 3) return []
+
+        const location = response.headers.get('location')
+        if (!location) return []
+
+        const next = pmImageUrl(location, currentUrl)
+        if (!next) return []
+
+        currentUrl = next
+        continue
       }
-    }
-    const safe = found.map(value => {
-      try { return publicHttpsUrl(new URL(value, safeArticleUrl).href) } catch { return null }
-    }).filter((value): value is string => Boolean(value))
-    return [...new Set(safe)].slice(0, 5)
-  } catch {
-    return []
-  }
-}
 
+      if (!response.ok) return []
+
+      const contentType = String(response.headers.get('content-type') || '')
+      if (!/text\/html|application\/xhtml\+xml/i.test(contentType)) return []
+
+      const html = await readLimited(response, 1_000_000)
+      return pmHtmlImages(html, currentUrl)
+    } catch {
+      return []
+    }
+  }
+
+  return []
+}
 async function readLimited(response: Response, limitBytes = 1_500_000): Promise<string> {
   const reader = response.body?.getReader()
   if (!reader) throw new Error('Feed response was empty')
@@ -406,7 +483,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
       errors: [] as string[]
     }
 
+    let pageLookups = 0
+
     for (const source of (sources ?? []) as Source[]) {
+      let sourcePageLookups = 0
       const feedUrl = publicHttpsUrl(source.feed_url)
       if (!feedUrl) {
         report.errors.push(source.name + ': invalid public HTTPS feed URL')
@@ -419,7 +499,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
           method: 'GET',
           redirect: 'error',
           signal: AbortSignal.timeout(12000),
-          headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' }
+          headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml', 'Accept-Language': 'en-US,en;q=0.9', 'User-Agent': 'PrimeMediaNewsroom/2.2 (+https://the-prime-media.netlify.app; RSS feed reader)' }
         })
         if (!response.ok) throw new Error('RSS returned HTTP ' + response.status)
         const xml = await readLimited(response)
@@ -442,10 +522,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
           const fullTextApproved = rightsEvidence && source.full_text_research_allowed === true && source.commercial_republication_allowed === true
           const imagesApproved = rightsEvidence && source.image_reuse_allowed === true
           const fullBody = fullTextApproved ? articleBodyFromFeed(item) : ''
-          // Capture image metadata for editorial discovery even when reuse is not authorised.
-          // The separate image_permission field remains the enforcement gate for publisher-photo reuse.
-          const feedImages = imageCandidatesFromFeed(item)
-          const images = feedImages.length ? feedImages : await imageCandidatesFromArticlePage(originalUrl)
+          const feedImages = imageCandidatesFromFeed(item, originalUrl)
+
+          let images = feedImages
+
+          if (!images.length && pageLookups < 8 && sourcePageLookups < 2) {
+            pageLookups++
+            sourcePageLookups++
+            images = await imageCandidatesFromArticlePage(originalUrl)
+          }
           const dateText = clean(item.pubDate ?? item.published ?? item.updated, 120)
           const timestamp = dateText ? Date.parse(dateText) : NaN
 
@@ -470,7 +555,27 @@ Deno.serve(async (request: Request): Promise<Response> => {
           if (!insertError && (fullBody || images.length)) report.enriched++
 
           if (!insertError) report.queued++
-          else if (insertError.code === '23505') report.duplicates++
+          else if (insertError.code === '23505') {
+            report.duplicates++
+
+            if (images.length) {
+              const { data: updated, error: updateError } = await db
+                .from('newsroom_ingestion_queue')
+                .update({ source_images: images })
+                .eq('source_id', source.id)
+                .eq('original_url', originalUrl)
+                .eq('review_status', 'pending')
+                .is('published_article_id', null)
+                .or('source_images.is.null,source_images.eq.[]')
+                .select('id')
+
+              if (updateError) {
+                console.error('Source image refresh failed', updateError.message)
+              } else if (updated?.length) {
+                report.enriched += updated.length
+              }
+            }
+          }
           else {
             console.error('news-automation: queue insert', insertError.message)
             report.errors.push(source.name + ': queue insert failed (' + (insertError.code || 'unknown') + ')')

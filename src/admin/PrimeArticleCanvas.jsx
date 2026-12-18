@@ -125,7 +125,7 @@ function markdownBlocks(body) {
     }
     return blocks;
 }
-function StyledArticle({ title, body, sourceName, sourceDate, sourceUrl, fontFamily, fontSize }) {
+function StyledArticle({ title, body, sourceName, sourceDate, sourceUrl, sourceImages, fontFamily, fontSize }) {
     const blocks = markdownBlocks(body);
     const safeSource = safeHttpUrl(sourceUrl);
     return createElement("article", { "aria-label": "Article reading preview", style: { background: '#fff', maxWidth: 850, margin: '0 auto', color: '#1a2433' } },
@@ -142,6 +142,27 @@ function StyledArticle({ title, body, sourceName, sourceDate, sourceUrl, fontFam
                 safeSource && createElement("span", null,
                     "\u00B7 ",
                     createElement("a", { href: safeSource, target: "_blank", rel: "noopener noreferrer", style: { color: '#2563eb' } }, "Original article")))),
+        sourceImages?.length ? createElement("figure", {
+            style: { margin: "0 0 22px" }
+        },
+            createElement("img", {
+                key: sourceImages.join("|"),
+                src: sourceImages[0],
+                alt: "Original publisher photograph",
+                referrerPolicy: "no-referrer",
+                style: { width: "100%", maxHeight: 380, objectFit: "contain", borderRadius: 8 },
+                onError: event => {
+                    const img = event.currentTarget;
+                    const next = Number(img.dataset.index || 0) + 1;
+                    img.dataset.index = String(next);
+                    if (sourceImages[next]) img.src = sourceImages[next];
+                    else img.style.display = "none";
+                }
+            }),
+            createElement("figcaption", {
+                style: { fontSize: 12, color: "#64748b", marginTop: 8 }
+            }, "Original source photograph - editorial reference only. Publication rights must be verified.")
+        ) :
         createElement("div", { "aria-label": "Featured image slot", style: { border: '1px dashed #cbd5e1', background: '#f8fafc', borderRadius: 6, padding: '20px 14px', marginBottom: 22, textAlign: 'center', fontFamily: UI_FONT } },
             createElement("strong", { style: { display: 'block', fontSize: 12, color: '#64748b' } }, "Featured image slot"),
             createElement("span", { style: { display: 'block', fontSize: 11, color: '#64748b', marginTop: 4 } }, "The actual photo, caption and photographer credit are set in the Articles image workflow after rights verification. This placeholder is not published.")),
@@ -162,7 +183,7 @@ function StyledArticle({ title, body, sourceName, sourceDate, sourceUrl, fontFam
         })),
         createElement("footer", { style: { borderTop: '1px solid #e2e8f0', paddingTop: 13, marginTop: 22, color: '#64748b', font: `12px ${UI_FONT}` } }, "Preview only. Publication and image rights must still be verified in the existing editorial workflow."));
 }
-export default function PrimeArticleCanvas({ title, value = '', onChange, sourceName = '', sourceDate = '', sourceUrl = '', sourceText = '', disabled = false }) {
+export default function PrimeArticleCanvas({ title, value = '', onChange, sourceName = '', sourceDate = '', sourceUrl = '', sourceText = '', sourceImages = [], disabled = false }) {
     const textarea = useRef(null);
     const [fontMode, setFontMode] = useState('serif');
     const [fontSize, setFontSize] = useState(18);
@@ -247,7 +268,7 @@ export default function PrimeArticleCanvas({ title, value = '', onChange, source
                 createElement("label", { htmlFor: "prime-article-editor", style: { display: 'block', fontFamily: UI_FONT, fontWeight: 650, marginBottom: 7 } }, "Article body (editable)"),
                 createElement("textarea", { id: "prime-article-editor", "aria-label": "Manual editorial draft", ref: textarea, rows: 20, value: value, onChange: e => onChange(e.target.value), disabled: disabled, placeholder: "Write the article here. Use blank lines to separate paragraphs. Formatting toolbar adds simple Markdown markers.", spellCheck: true, style: { width: '100%', boxSizing: 'border-box', minHeight: 450, resize: 'vertical', padding: 17, border: '1px solid #cbd5e1', borderRadius: 9, fontFamily: NEWS_SERIF, fontSize: 17, lineHeight: 1.8, background: disabled ? '#f8fafc' : '#fff', color: '#0f172a' } })),
             view !== 'write' && createElement("div", { style: { border: '1px solid #e2e8f0', borderRadius: 9, background: '#fff', padding: 'clamp(16px,3vw,30px)', minWidth: 0, maxHeight: 800, overflow: 'auto' } },
-                createElement(StyledArticle, { title: title, body: value, sourceName: sourceName, sourceDate: sourceDate, sourceUrl: sourceUrl, fontFamily: fontMode === 'serif' ? NEWS_SERIF : UI_FONT, fontSize: fontSize }))),
+                createElement(StyledArticle, { title: title, body: value, sourceName: sourceName, sourceDate: sourceDate, sourceUrl: sourceUrl, sourceImages: sourceImages, fontFamily: fontMode === 'serif' ? NEWS_SERIF : UI_FONT, fontSize: fontSize }))),
         sourceText ? createElement("details", { style: { padding: 12, background: '#f8fafc', borderRadius: 9, border: '1px solid #e2e8f0' } },
             createElement("summary", { style: { cursor: 'pointer', fontSize: 13, fontWeight: 700 } }, "Original imported source text (read-only reference)"),
             createElement("p", { style: { fontSize: 12, color: '#64748b' } }, "This original-source record is separate from the editable draft. Verify reuse permissions; do not publish it verbatim without authorization."),

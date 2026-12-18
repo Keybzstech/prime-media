@@ -152,6 +152,7 @@ export default function PrimeMediaLibrary({
 
   const lock = useRef(false)
   const input = useRef(null)
+  const autoAttempt = useRef('')
 
   const patch = (key, value) => {
     setForm(previous => ({ ...previous, [key]: value }))
@@ -227,6 +228,14 @@ export default function PrimeMediaLibrary({
     }
   }
 
+  useEffect(() => {
+    if (!candidate?.autoAttach || !candidate.autoToken || disabled || busy || lock.current) return
+    if (autoAttempt.current === candidate.autoToken) return
+
+    autoAttempt.current = candidate.autoToken
+    void importSelectedCandidate()
+  }, [candidate?.autoToken, disabled, busy])
+
   async function importSelectedCandidate() {
     if (lock.current || disabled || !candidate) return
 
@@ -301,7 +310,7 @@ export default function PrimeMediaLibrary({
       let mime
 
       const downloaded = await downloadImageCandidate(candidate)
-      if (verifiedOnly && !downloaded.rightsVerified) throw new Error('Provider rights verification did not pass. No image was registered.')
+      if ((verifiedOnly || candidate.autoAttach) && !downloaded.rightsVerified) throw new Error('Provider rights verification did not pass. No image was registered.')
       blob = downloaded.blob
       mime = downloaded.mime
 
@@ -382,7 +391,7 @@ export default function PrimeMediaLibrary({
       if (duplicateError) throw duplicateError
 
       if (existing) {
-        if (verifiedOnly && existing.rights_status !== 'verified') throw new Error('An identical unverified record already exists. An authorized editor must reconcile its rights before attachment.')
+        if ((verifiedOnly || candidate.autoAttach) && existing.rights_status !== 'verified') throw new Error('An identical unverified record already exists. An authorized editor must reconcile its rights before attachment.')
         if (!existing.object_path) {
           throw new Error(
             'An identical photograph exists but its storage object path is missing. Administrator reconciliation is required.'
@@ -396,7 +405,7 @@ export default function PrimeMediaLibrary({
 
         if (onSelect) {
           try {
-            await onSelect(mediaPhoto(existing, storageUrl(existing)), { candidateRecordId: candidate.candidateRecordId || null })
+            await onSelect(mediaPhoto(existing, storageUrl(existing)), { candidateRecordId: candidate.candidateRecordId || null, automatic: candidate.autoAttach === true })
             setMsg('Photograph already registered. The existing media record was attached.')
           } catch (error) {
             setMsg(
@@ -441,8 +450,12 @@ export default function PrimeMediaLibrary({
         credit: author ? `${author} (${changes})` : null,
         licence: licence || null,
         licence_url: licenceUrl || null,
-        alt_text: optionalValue(remoteAlt),
-        caption: optionalValue(remoteCaption),
+        alt_text: candidate.autoAttach
+          ? String(candidate.title || '').slice(0, 500)
+          : optionalValue(remoteAlt),
+        caption: candidate.autoAttach
+          ? ('File / illustrative photograph: ' + String(candidate.title || '')).slice(0, 500)
+          : optionalValue(remoteCaption),
         width: image.width,
         height: image.height,
         bytes: image.blob.size,
@@ -473,7 +486,7 @@ export default function PrimeMediaLibrary({
 
       if (onSelect) {
         try {
-          await onSelect(mediaPhoto(inserted, storageUrl(inserted)), { candidateRecordId: candidate.candidateRecordId || null })
+          await onSelect(mediaPhoto(inserted, storageUrl(inserted)), { candidateRecordId: candidate.candidateRecordId || null, automatic: candidate.autoAttach === true })
           setMsg(
             `Photograph registered and attached. ${image.width} × ${image.height} WebP. Rights: ${inserted.rights_status}.`
           )

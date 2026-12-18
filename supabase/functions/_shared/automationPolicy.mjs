@@ -16,7 +16,9 @@ export function chooseAutomatedDraftAction(mode, item) {
 
   const approvedFullText = item?.full_text_permission === 'approved'
   const fullText = typeof item?.source_full_text === 'string' ? item.source_full_text.trim() : ''
+  // RSS-only items must enter research first. Never create a summary-only
+  // briefing that can be mistaken for a complete article.
   return approvedFullText && fullText.length >= 600
     ? 'generate_article_draft'
-    : 'generate_brief'
+    : null
 }

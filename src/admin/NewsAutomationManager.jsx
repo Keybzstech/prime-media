@@ -1,3 +1,4 @@
+import {newsPhotoQueries} from '../../supabase/functions/_shared/photoQueryPlan.mjs'
 // THE PRIME MEDIA — Phase 18E: multi-source research, publisher rights controls and original Qwen reporting
 // RSS sources, secure fetching, private editorial review, and approved-to-draft conversion.
 // The database conversion function creates only unpublished website drafts; it never publishes.
@@ -412,6 +413,8 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const [manualDrafts, setManualDrafts] = useState({})
   const [sourcePaste, setSourcePaste] = useState({})
   const [sourceReports, setSourceReports] = useState({})
+  const [sourceArticleRefs, setSourceArticleRefs] = useState({})
+  const sourceResearchLock = useRef(false)
   const [researchGate, setResearchGate] = useState({})
   const [articleResearchBusyId, setArticleResearchBusyId] = useState(null)
   const [articleResearchFeedback, setArticleResearchFeedback] = useState({})
@@ -887,7 +890,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         status: researchReady ? 'researched' : 'fallback',
         message: researchReady
           ? `Research pack ready (${primaryAuthorized ? 'authorized original-source reference' : `${domainCount} distinct publisher domain(s)`}; ${data.evidence_word_count ?? 0} evidence words). Verify every claim and inspect source links before using Qwen.`
-          : `Research returned ${domainCount} distinct publisher domain(s) across ${independentCount} source(s), which is not enough to unlock Qwen. Fallback needs two publisher domains and 180 evidence words. The research notes remain available for manual checking.`,
+          : `Research returned ${domainCount} distinct publisher domain(s) across ${independentCount} source(s), which is not enough to unlock Qwen. Fallback needs two publisher domains and 300 evidence words. The research notes remain available for manual checking.`,
         research: data,
         pack
       } }))
@@ -904,13 +907,14 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
   // Phase 18E: retrieve research-only source text through a separately authorized
   // Edge Function. No publisher content or rights status is persisted by this action.
-  async function fetchPermittedSourceResearch(item) {
-    if (articleResearchBusyId || item.review_status !== 'pending') return
+  async function fetchPermittedSourceResearch(item, openEditor = true) {
+    if (sourceResearchLock.current || articleResearchBusyId || item.review_status !== 'pending') return
+    sourceResearchLock.current = true
     setArticleResearchBusyId(item.id)
     setArticleResearchFeedback(prev => ({ ...prev, [item.id]: 'Checking source authorization and fetching permitted article reference…' }))
     try {
       const { data, error } = await supabase.functions.invoke('news-article-research', {
-        method: 'POST', body: { item_id: item.id }
+        method: 'POST', body: { item_id: item.id, free_only: true }
       })
       if (error) {
         let detail = error.message || 'Research extraction failed.'
@@ -919,12 +923,16 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       }
       const researchText = String(data?.research_pack || data?.cleaned || '').trim()
       if (!data?.ok || !researchText) throw new Error(data?.error || 'No permitted article or independent research evidence returned.')
+      setSourceArticleRefs(prev => ({
+        ...prev,
+        [item.id]: String(data.primary_source?.text || '')
+      }))
       const independentCount = Number(data.independent_source_count ?? (Array.isArray(data.sources) ? data.sources.length : 0))
       const domainCount = Number(data.distinct_publisher_domains ?? independentCount)
       const primaryAuthorized = data.research_summary?.primary_authorized === true || data.mode === 'authorized_original_article'
       const researchReady = data.research_ready === true
       setResearchGate(prev => ({ ...prev, [item.id]: { ready: researchReady, text: researchText } }))
-      setSourcePaste(prev => ({ ...prev, [item.id]: researchText }))
+      setSourcePaste(prev => !openEditor && String(prev[item.id] || "").trim() ? prev : ({ ...prev, [item.id]: researchText }))
       if (researchReady) {
         const report = extractSourceArticle(researchText, item.title, item.original_url)
         if (!report.cleaned) throw new Error('Research pack could not be prepared for the editor.')
@@ -932,13 +940,13 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         setArticleResearchFeedback(prev => ({ ...prev, [item.id]: `Research pack ready: ${data.evidence_word_count ?? 0} evidence words; ${primaryAuthorized ? 'one authorized original-source reference' : `${domainCount} distinct publisher domain(s) across ${independentCount} source(s)`}. Verify every claim and source link before using Qwen. No article saved.` }))
       } else {
         setSourceReports(prev => { const next = { ...prev }; delete next[item.id]; return next })
-        setArticleResearchFeedback(prev => ({ ...prev, [item.id]: `Research held: ${domainCount} distinct publisher domain(s) across ${independentCount} source(s). Research-based editorial processing requires two eligible independent publishers and 180 source-evidence words. Search summaries are discovery leads only. Research notes remain visible for manual review. ${data.evidence_word_count ?? 0} evidence words. ${(data.limitations || []).join(" ")}` }))
+        setArticleResearchFeedback(prev => ({ ...prev, [item.id]: `Research held: ${domainCount} distinct publisher domain(s) across ${independentCount} source(s). Research-based editorial processing requires two eligible independent publishers and 300 source-evidence words. Search summaries are discovery leads only. Research notes remain visible for manual review. ${data.evidence_word_count ?? 0} evidence words. ${(data.limitations || []).join(" ")}` }))
       }
-      setManualEditorId(item.id)
-      setExpandedDraftId(item.id)
+      if (openEditor) setManualEditorId(item.id)
+      if (openEditor) setExpandedDraftId(item.id)
     } catch (err) {
       setArticleResearchFeedback(prev => ({ ...prev, [item.id]: `Research unavailable: ${err.message}. Existing RSS and manual editor remain available.` }))
-    } finally { setArticleResearchBusyId(null) }
+    } finally { sourceResearchLock.current = false; setArticleResearchBusyId(null) }
   }
 
   // News Centre: bounded batch research. The Edge Function independently checks
@@ -981,7 +989,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         setSourcePaste(previous => ({ ...previous, [item.id]: researchText }))
         if (!researchReady) {
           setSourceReports(previous => { const next = { ...previous }; delete next[item.id]; return next })
-          throw new Error(`Only ${domainCount} distinct publisher domain(s) across ${independentCount} source(s). Need two eligible independent publishers and 180 evidence words.`)
+          throw new Error(`Only ${domainCount} distinct publisher domain(s) across ${independentCount} source(s). Need two eligible independent publishers and 300 evidence words.`)
         }
         const report = extractSourceArticle(researchText, item.title, item.original_url)
         if (!report.cleaned || report.words < 95) throw new Error('Research pack does not meet the source-readiness requirement')
@@ -1192,6 +1200,24 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
   // Edit an already saved PENDING briefing without losing its attribution.
   // Do not copy this temporary editor state into an already approved item.
+  useEffect(() => {
+    if (!manualEditorId || articleResearchBusyId ||
+        sourceResearchLock.current || batchResearch.running ||
+        autoBatch.running || fetching || manualSavingId) return
+
+    if (articleResearchFeedback[manualEditorId] ||
+        String(sourcePaste[manualEditorId] || '').trim()) return
+
+    const selected = queue.find(row => row.id === manualEditorId)
+
+    if (selected?.review_status === 'pending') {
+      void fetchPermittedSourceResearch(selected, false)
+    }
+  }, [
+    manualEditorId, articleResearchBusyId, articleResearchFeedback,
+    sourcePaste, queue, batchResearch.running, autoBatch.running,
+    fetching, manualSavingId
+  ])
   function openPendingEditor(item) {
     if (item.review_status !== 'pending') return
     setManualDrafts(previous => ({
@@ -1373,6 +1399,9 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   // Link registered media to pending or approved stories.
   // Existing linked articles must still be unpublished drafts.
   async function saveSelectedMedia(item, photo) {
+    if (photo.automatic_photo && (item.review_status !== 'pending' || item.published_article_id || item.selected_media_id)) {
+      throw new Error('Automatic attachment is restricted to pending stories without a selected image.')
+    }
     if (batchLock.current || !['pending', 'approved'].includes(item.review_status)) {
       throw new Error('Refresh the queue and check the story status first.')
     }
@@ -1428,6 +1457,10 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       })
       .eq('id', item.id)
       .eq('review_status', item.review_status)
+
+    if (photo.automatic_photo) {
+      update = update.is('selected_media_id', null)
+    }
 
     if (item.published_article_id) {
       update = update.eq('published_article_id', item.published_article_id)
@@ -2658,13 +2691,69 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                     <strong>{hasDraft ? 'Revise saved editorial briefing' : 'Original article editor — no AI charges'}</strong>
                     <p style={{ margin: 0, fontSize: 13 }}>Write and verify original reporting. You can revise this pending draft without deleting it. Source attribution is retained on save; approval and publication remain separate.</p>
                     <div style={{ padding: 12, borderRadius: 8, background: '#fff', border: '1px solid #e2e8f0', fontSize: 13 }}>
-                      <strong>Editorial references</strong>
-                      <p><a href={item.original_url} target="_blank" rel="noopener noreferrer">Open original source</a> · <a href={`https://commons.wikimedia.org/w/index.php?search=${encodeURIComponent(item.title || 'news')}&title=Special:MediaSearch&type=image`} target="_blank" rel="noopener noreferrer">Search licensed image candidates</a></p>
+                      <strong>Original source workspace</strong>
+
+                      <p style={{ fontSize: 14 }}>
+                        {item.source_name} · Private editorial reference
+                      </p>
+
+                      {availableImages.length > 0 ? (
+                        <div style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))',
+                          gap: 12
+                        }}>
+                          {availableImages.slice(0, 3).map((url, index) => (
+                            <figure key={url} style={{ margin: 0 }}>
+                              <img
+                                src={url}
+                                alt={`Original source photograph ${index + 1}`}
+                                referrerPolicy="no-referrer"
+                                style={{
+                                  width: '100%',
+                                  maxHeight: 300,
+                                  objectFit: 'contain',
+                                  borderRadius: 8
+                                }}
+                                onError={event => {
+                                  event.currentTarget.hidden = true
+                                }}
+                              />
+                              <a href={url}
+                                target="_blank"
+                                rel="noopener noreferrer">
+                                Open source image
+                              </a>
+                            </figure>
+                          ))}
+                        </div>
+                      ) : (
+                        <p>No source photograph retrieved yet.</p>
+                      )}
+
+                      <details open>
+                        <summary>Source article reference</summary>
+                        <div style={{
+                          whiteSpace: 'pre-wrap',
+                          overflowWrap: 'anywhere',
+                          maxHeight: 450,
+                          overflowY: 'auto',
+                          lineHeight: 1.8,
+                          padding: 12
+                        }}>
+                          {sourceArticleRefs[item.id] ||
+                            (item.full_text_permission === 'approved'
+                              ? item.source_full_text : '') ||
+                            item.source_excerpt ||
+                            'Open the original publisher to read the source article.'}
+                        </div>
+                      </details>
+                      <p><a href={item.original_url} target="_blank" rel="noopener noreferrer">Open original source</a> · <a href={`https://commons.wikimedia.org/w/index.php?search=${encodeURIComponent(newsPhotoQueries(item)[0] || 'news')}&title=Special:MediaSearch&type=image`} target="_blank" rel="noopener noreferrer">Search licensed image candidates</a></p>
                       <small>Image licensing and source claims must be checked before publishing. SEO fields are completed in Articles.</small>
                     </div>
                     <div style={{ display: 'grid', gap: 9, padding: 13, background: '#fff', border: '1px solid #a7b7c8', borderRadius: 9 }}>
                       <strong>Source Article Extraction — private research reference</strong>
-                      <p style={{ margin: 0, fontSize: 13 }}>Fetch permitted original-source text where separately authorized. Otherwise Prime Bot compares approved RSS publishers and Tavily search leads, deduplicates publisher domains, and assembles a cited research pack. Fallback requires at least two distinct publisher domains and 180 evidence words. Qwen writes original reporting; it must not copy another publisher's article. You can also paste reference material you are entitled to use.</p>
+                      <p style={{ margin: 0, fontSize: 13 }}>Fetch permitted original-source text where separately authorized. Otherwise Prime Bot compares approved RSS publishers and Tavily search leads, deduplicates publisher domains, and assembles a cited research pack. Fallback requires at least two distinct publisher domains and 300 evidence words. Qwen writes original reporting; it must not copy another publisher's article. You can also paste reference material you are entitled to use.</p>
                       <textarea
                         aria-label="Paste original source article for extraction"
                         rows={6}
@@ -2775,6 +2864,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                       sourceName={item.source_name}
                       sourceDate={item.source_published_at}
                       sourceUrl={item.original_url}
+                      sourceImages={availableImages}
                       sourceText={sourceReports[item.id]?.cleaned || item.source_full_text || item.source_excerpt || ''}
                       disabled={Boolean(manualSavingId)}
                     />
@@ -2937,7 +3027,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                   </div>
                 )}
 
-                {(isPending || item.review_status === 'approved') && hasDraft && (
+                {(isPending || (item.review_status === 'approved' && hasDraft)) && (
                   <Suspense fallback={lazyPanelFallback('image discovery')}>
                     <PrimeImageDiscovery key={item.id} item={item} onSave={savePhotoPlan} onSelectMedia={saveSelectedMedia} disabled={autoBatch.running || !!manualSavingId || !!reviewBusyId || !!preparingId || !!convertingId} />
                   </Suspense>
