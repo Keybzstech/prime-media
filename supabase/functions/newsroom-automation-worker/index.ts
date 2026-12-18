@@ -216,6 +216,169 @@ async function persistentPhotoFetch(
   return response
 }
 
+const visionHosts = new Set([
+  'assets.citizen.digital',
+  'ichef.bbci.co.uk',
+  's.france24.com',
+  's.rfi.fr',
+  'cdn.standardmedia.co.ke',
+  'static.dw.com',
+  'images.theconversation.com',
+  'www.aljazeera.com'
+])
+
+function visionImage(images: unknown): string | null {
+  if (!Array.isArray(images)) return null
+
+  for (const entry of images) {
+    try {
+      const value = typeof entry === 'string'
+        ? entry
+        : entry?.url || entry?.image_url || entry?.src
+
+      const url = new URL(value)
+
+      if (
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        !url.port &&
+        visionHosts.has(url.hostname)
+      ) return url.href
+    } catch {}
+  }
+
+  return null
+}
+
+async function processSourceVision(
+  db: ReturnType<typeof createClient<any>>
+): Promise<void> {
+
+  const eligible = () => db.from('newsroom_ingestion_queue')
+    .select('id,title,source_images,photo_discovery')
+    .eq('review_status','pending')
+    .is('selected_media_id',null)
+    .is('published_article_id',null)
+
+  const { data: pending, error: pendingError } = await eligible()
+    .eq('photo_discovery->vision->>status','queued')
+    .limit(1)
+    .maybeSingle()
+
+  if (pendingError) throw pendingError
+
+  if (pending) {
+    const state = pending.photo_discovery?.vision
+
+    const { data: rawResult, error } = await db
+      .rpc('prime_media_get_local_ai_job_result', {
+        p_job_id: state.job_id
+      })
+      .maybeSingle()
+
+    if (error) throw error
+    const data = rawResult as {
+      status: string
+      result_payload?: {
+        description?: string
+      } | null
+      error_message?: string | null
+    } | null
+
+    if (!data) return
+
+    if (['queued','processing'].includes(data.status)) return
+
+    const description = String(
+      data.result_payload?.description || ''
+    ).trim().slice(0,2000)
+
+    const completed =
+      data.status === 'completed' && Boolean(description)
+
+    const next = {
+      ...pending.photo_discovery,
+      vision: {
+        ...state,
+        status: completed ? 'ready' : 'failed',
+        description: completed ? description : '',
+        completed_at: new Date().toISOString(),
+        error: completed ? null : String(
+          data.error_message || 'Vision inference unavailable'
+        ).slice(0,300)
+      }
+    }
+
+    const { error: saveError } = await db
+      .from('newsroom_ingestion_queue')
+      .update({
+        photo_discovery: next,
+        ...(completed ? {photo_discovery_attempted_at:null} : {})
+      })
+      .eq('id',pending.id)
+      .eq('review_status','pending')
+      .is('published_article_id',null)
+      .is('selected_media_id',null)
+      .eq('photo_discovery->vision->>job_id',state.job_id)
+
+    if (saveError) throw saveError
+
+    return
+  }
+
+  const { data: rows, error } = await eligible()
+    .is('photo_discovery->vision->status',null)
+    .is('photo_discovery->leads->0',null)
+    .not('source_images->0','is',null)
+    .order('fetched_at',{ascending:false})
+    .limit(30)
+
+  if (error) throw error
+
+  const selected = (rows || []).find(
+    row => Boolean(visionImage(row.source_images))
+  )
+
+  if (!selected) return
+
+  const imageUrl = visionImage(selected.source_images)
+
+  const { data: jobId, error: jobError } = await db.rpc(
+    'prime_media_enqueue_or_reuse_local_ai_job',
+    {
+      p_request_key: 'source-vision-v1:' + selected.id,
+      p_model: 'moondream:v2',
+      p_request_payload: {
+        image_url: imageUrl,
+        prompt: 'Describe visible subjects, objects, clothing, surroundings and activities for editorial image search. Do not guess identities, dates, locations or event details.'
+      }
+    }
+  )
+
+  if (jobError) throw jobError
+
+  const { error: saveError } = await db
+    .from('newsroom_ingestion_queue')
+    .update({
+      photo_discovery: {
+        ...(selected.photo_discovery || {}),
+        vision: {
+          job_id: jobId,
+          status: 'queued',
+          source_image_url: imageUrl,
+          queued_at: new Date().toISOString()
+        }
+      }
+    })
+    .eq('id',selected.id)
+    .eq('review_status','pending')
+    .is('published_article_id',null)
+    .is('selected_media_id',null)
+    .is('photo_discovery->vision->status',null)
+
+  if (saveError) throw saveError
+}
 function isoAfter(minutes: number): string {
   return new Date(Date.now() + minutes * 60_000).toISOString()
 }
@@ -599,6 +762,18 @@ Deno.serve(async (request: Request): Promise<Response> => {
       } catch(error) { report.errors.push(`Research editorial continuation: ${error instanceof Error ? error.message : 'request failed'}`) }
     }
 
+    if (!configFailure &&
+        Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+      try {
+        await processSourceVision(db)
+      } catch (error) {
+        report.errors.push(
+          'Source vision: ' +
+          (error instanceof Error ? error.message : 'request failed')
+        )
+      }
+    }
+
     // Bounded, multi-provider photo discovery for pending newsroom items. Search results are
     // candidate metadata only: editors still select/import images; approval state is unchanged.
     if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
@@ -607,7 +782,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const configuredBatch = Number(Deno.env.get('PRIME_MEDIA_PHOTO_DISCOVERY_BATCH_SIZE') || 2)
         const photoBatchSize = Number.isFinite(configuredBatch) ? Math.max(1, Math.min(3, Math.floor(configuredBatch))) : 2
         const eligible = () => db.from('newsroom_ingestion_queue')
-          .select('id,title,original_url,source_name,source_excerpt,source_images').eq('review_status','pending')
+          .select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery').eq('review_status','pending')
           .is('published_article_id',null).is('selected_media_id',null)
           .is('photo_discovery->leads->0',null)
           .or(`photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.${cutoff}`)
@@ -626,7 +801,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
           }
           report.photo_discovery_attempted++
           let result
-          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_images:photoItem.source_images},(input,init)=>persistentPhotoFetch(db,input,init)) }
+          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init)) }
           catch(error) {
             result={status:'unavailable',leads:[],providers:{},error: error instanceof Error ? error.message.slice(0,200) : 'Photo provider unavailable',requires_editor_selection:true}
           }
@@ -636,7 +811,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             else report.photo_discovery_errors++
           }
           const {error: saveError}=await db.from('newsroom_ingestion_queue')
-            .update({photo_discovery:result,photo_discovery_attempted_at:new Date().toISOString()})
+            .update({photo_discovery:{...(photoItem.photo_discovery || {}),...result},photo_discovery_attempted_at:new Date().toISOString()})
             .is('photo_discovery->leads->0',null)
             .eq('id',photoItem.id).eq('title',photoItem.title).eq('review_status','pending')
             .is('published_article_id',null).is('selected_media_id',null)

@@ -62,6 +62,15 @@ export function newsPhotoQueries(item = {}, manual = '') {
     ].filter(Boolean).join(' '))
   })
 
+  const visionNoise = new Set([
+    'shows','features','visible','people','group',
+    'appears','standing','positioned','background',
+    'foreground','wearing','picture','person','image'
+  ])
+
+  const visual = terms(item.vision_description)
+    .filter(word => !visionNoise.has(word.toLowerCase()))
+
   const anchor = names.length
     ? names.slice(0, 2)
     : named.length
@@ -72,6 +81,7 @@ export function newsPhotoQueries(item = {}, manual = '') {
 
   return [...new Set([
     manual ? q(terms(manual)) : '',
+    visual.length ? q([...anchor, ...visual, ...topics]) : '',
     q([...anchor, ...topics, ...named]),
     q([...anchor, ...hints, ...topics]),
     q([...anchor, ...topics.slice(0, 1)]),
