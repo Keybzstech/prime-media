@@ -30,7 +30,7 @@ function fetchedSourceImages(item){
   }]
  })
 }
-export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,recoveryMode=false,initialCandidates=EMPTY_CANDIDATES}){
+export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,recoveryMode=false,initialCandidates=EMPTY_CANDIDATES,autoAttachSaved=false}){
  const [query,setQuery]=useState(imageQuery(item.title,[item.summary,item.source_name,item.category,item.location,Array.isArray(item.tags)?item.tags.join(' '):item.tags].filter(Boolean).join(' '))),[rows,setRows]=useState(()=>Array.isArray(item?.photo_discovery?.leads)?item.photo_discovery.leads:[]),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[selected,setSelected]=useState(null),[context,setContext]=useState(''),[saving,setSaving]=useState(false),[providers,setProviders]=useState({commons:true,openverse:true,tavily:false}),[manual,setManual]=useState(blank),[webRows,setWebRows]=useState([])
  const [previews,setPreviews]=useState({}),[dimensions,setDimensions]=useState({}),[previewErrors,setPreviewErrors]=useState({})
  const lock=useRef(false), blocked=busy||saving||disabled
@@ -57,6 +57,83 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
   setSelected(null)
   setQuery(newsPhotoQueries(item)[0] || '')
  },[item?.id,item?.title,item?.summary,item?.source_name,item?.category,item?.location,item?.tags,item?.photo_discovery,initialCandidates])
+ const savedAutoAttempt = useRef(new Set())
+
+ useEffect(() => {
+   if (
+     !autoAttachSaved ||
+     recoveryMode ||
+     blocked ||
+     lock.current ||
+     selected ||
+     item.review_status !== 'pending' ||
+     item.published_article_id ||
+     item.selected_media_id
+   ) return
+
+   const leads = Array.isArray(item.photo_discovery?.leads)
+     ? item.photo_discovery.leads
+     : []
+
+   const original = new Set(
+     fetchedSourceImages(item).map(image => image.url)
+   )
+
+   const ranked = leads.filter(candidate =>
+     candidate.usable === true &&
+     ['Wikimedia Commons','Openverse'].includes(candidate.provider) &&
+     publicHttps(candidate.url) &&
+     publicHttps(candidate.page) &&
+     !original.has(candidate.url) &&
+     verifiedLicense(candidate.licence,candidate.licenceUrl) &&
+     Number(candidate.width) >= 1200 &&
+     Number(candidate.height) >= 400 &&
+     scorePhotoRelevance(
+       item,candidate.title,candidate.description
+     ) >= 18
+   ).sort((a,b) =>
+     scorePhotoRelevance(item,b.title,b.description) -
+     scorePhotoRelevance(item,a.title,a.description)
+   )
+
+   if (!ranked.length) return
+
+   const best = ranked[0]
+
+   const key = 'prime-auto-photo:' + item.id + ':' + best.id
+
+   if (savedAutoAttempt.current.has(key)) return
+
+   try {
+     if (sessionStorage.getItem(key)) return
+     sessionStorage.setItem(key,'attempted')
+   } catch {}
+
+   savedAutoAttempt.current.add(key)
+
+   setContext('File / illustrative photograph')
+
+   setSelected({
+     ...best,
+     autoAttach: true,
+     autoToken: key + ':' + Date.now()
+   })
+
+   setMessage(
+     'Automatically verifying and importing the scheduled photograph candidate.'
+   )
+ }, [
+   autoAttachSaved,
+   recoveryMode,
+   blocked,
+   selected,
+   item.id,
+   item.review_status,
+   item.selected_media_id,
+   item.published_article_id,
+   item.photo_discovery
+ ])
+
  function select(c){setSelected(c);setContext('')}
  async function search(){if(lock.current||disabled)return;const q=query.trim();if(q.length<3){setMessage('Enter a short subject or location.');return}lock.current=true;setBusy(true);setRows([]);setWebRows([]);setPreviews({});setDimensions({});setPreviewErrors({});select(null);setMessage('Searching selected providers…');try{
   const jobs=[];if(providers.commons)jobs.push(['Commons',()=>searchImages(q,undefined,item)]);if(providers.openverse)jobs.push(['Openverse',()=>searchOpenverse(q,undefined,item)]);if(providers.tavily)jobs.push(['Tavily',async()=>{const {data,error}=await supabase.functions.invoke('news-image-search',{body:{query:q}});if(error||!data?.ok)throw Error(data?.error||error?.message||'Image search function unavailable');if(data.provider_status==='not_configured')return [];return (data.images||[]).filter(c=>publicHttps(c.url)).map(c=>({...c,url:publicHttps(c.url),page:publicHttps(c.page)}))}]);
@@ -75,7 +152,7 @@ export default function PrimeImageDiscovery({item,onSave,onSelectMedia,disabled,
 
   try {
 
-   const queries = newsPhotoQueries(item, query)
+   const queries = newsPhotoQueries({...item, vision_description:item.photo_discovery?.vision?.description || ''}, query)
 
    const original = new Set(sourceCandidates.map(c => c.url))
 

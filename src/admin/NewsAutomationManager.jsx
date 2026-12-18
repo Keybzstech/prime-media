@@ -3029,7 +3029,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
                 {(isPending || (item.review_status === 'approved' && hasDraft)) && (
                   <Suspense fallback={lazyPanelFallback('image discovery')}>
-                    <PrimeImageDiscovery key={item.id} item={item} onSave={savePhotoPlan} onSelectMedia={saveSelectedMedia} disabled={autoBatch.running || !!manualSavingId || !!reviewBusyId || !!preparingId || !!convertingId} />
+                    <PrimeImageDiscovery key={item.id} item={item} autoAttachSaved={isPending && manualEditorId === item.id} onSave={savePhotoPlan} onSelectMedia={saveSelectedMedia} disabled={autoBatch.running || !!manualSavingId || !!reviewBusyId || !!preparingId || !!convertingId} />
                   </Suspense>
                 )}
 
