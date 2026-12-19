@@ -16,3 +16,16 @@
 .prime-queue-badges { display:flex; gap:6px; flex-wrap:wrap; }
 .prime-queue-badges span { border-radius:20px; background:#eef2ff; color:#3730a3; padding:5px 9px; font-size:11px; font-weight:600; }
 .prime-queue-pager { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; font-size:12px; color:#475569; }
+
+.prime-mode-notice { display:grid; gap:4px; border:1px solid #dbe3ed; border-left:4px solid #64748b; border-radius:8px; padding:11px 14px; background:#fff; margin-bottom:12px; color:#334155; }
+.prime-mode-notice[data-mode="manual"] { border-left-color:#b45309; background:#fffbeb; }
+.prime-mode-notice[data-mode="automatic"] { border-left-color:#047857; background:#ecfdf5; }
+.prime-mode-notice span { font-size:12px; }
+.prime-saved-research { display:grid; gap:10px; background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:14px; min-width:0; }
+.prime-saved-research-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:10px; }
+.prime-saved-research-header h4,.prime-saved-research p { margin:0; }
+.prime-saved-research-header p,.prime-saved-research small { font-size:12px; color:#475569; }
+.prime-saved-research-note { font-size:13px; background:#fffbeb; color:#78350f; border-radius:6px; padding:9px; }
+.prime-saved-research-item { display:grid; gap:8px; min-width:0; border:1px solid #dbe3ed; border-radius:8px; padding:12px; }
+.prime-saved-research-item summary { cursor:pointer; font-weight:600; font-size:13px; }
+.prime-saved-research-text { max-height:420px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:15px/1.7 Georgia,serif; padding:10px; background:#f8fafc; border-radius:6px; }

@@ -13,6 +13,7 @@ import { analyzeStories, suggestedCategory } from './PrimeStoryIntelligence.mjs'
 import { ARTICLE_CATEGORIES } from '../lib/primeCategories.mjs'
 import { screenResearchEvidence, fingerprintResearchText } from './PrimeResearchIntegrity.mjs'
 import PrimeProductionStages from './PrimeProductionStages.jsx'
+import PrimeSavedResearchDesk from './PrimeSavedResearchDesk.jsx'
 import { QUEUE_PAGE_SIZE, QUEUE_STAGES, applyQueueStage, applyQueueSearch, coverageDesk, storyStage } from './PrimeNewsroomStages.mjs'
 import './PrimeNewsroomStages.css'
 
@@ -1275,24 +1276,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
   // Edit an already saved PENDING briefing without losing its attribution.
   // Do not copy this temporary editor state into an already approved item.
-  useEffect(() => {
-    if (!manualEditorId || articleResearchBusyId ||
-        sourceResearchLock.current || batchResearch.running ||
-        autoBatch.running || fetching || manualSavingId) return
-
-    if (articleResearchFeedback[manualEditorId] ||
-        String(sourcePaste[manualEditorId] || '').trim()) return
-
-    const selected = queue.find(row => row.id === manualEditorId)
-
-    if (selected?.review_status === 'pending') {
-      void fetchPermittedSourceResearch(selected, false)
-    }
-  }, [
-    manualEditorId, articleResearchBusyId, articleResearchFeedback,
-    sourcePaste, queue, batchResearch.running, autoBatch.running,
-    fetching, manualSavingId
-  ])
+  // Saved research is loaded by PrimeSavedResearchDesk; web research is explicit.
   function openPendingEditor(item) {
     if (item.review_status !== 'pending') return
     setManualDrafts(previous => ({
@@ -1931,6 +1915,15 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     setSaving(true)
     setMessage('')
     try {
+      // Confirm a change to the live automatic-publication policy.
+      if (settings.publishing_mode === 'automatic') {
+        const { data: savedMode, error: modeError } = await supabase.from('newsroom_automation_settings').select('publishing_mode').eq('id', 1).maybeSingle()
+        if (modeError) throw modeError
+        if (savedMode?.publishing_mode !== 'automatic' && !window.confirm('Enable automatic authorization of eligible complete articles? If the due-publication service is active, future eligible stories may become public without a human approval click. Manual editing remains available.')) {
+          setMessage('Automatic publication policy was not changed.')
+          return
+        }
+      }
       const { error } = await supabase.from('newsroom_automation_settings').update({
         // This stores the administrator's desired publishing policy.
         // It does not itself deploy or activate the server-side publishing worker.
@@ -1963,7 +1956,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       savedMessages.push(settings.editorial_auto_enabled
         ? `Scheduled AI editorial preparation is enabled with a ${editorialInterval}-minute interval once its separate Supabase cron job is configured; it operates independently of RSS collection.`
         : 'Scheduled AI editorial preparation is disabled.')
-      savedMessages.push(settings.publishing_mode === 'automatic' ? 'Automatic policy saved; eligible attributed reports from approved sources can be system-authorized without independent verification.' : 'Human approval remains mandatory in this mode.')
+      savedMessages.push(settings.publishing_mode === 'automatic' ? 'Automatic policy saved. Only eligible complete reports can be system-authorized; the due-publication service must be configured separately.' : 'Human approval remains mandatory in this mode.')
       setMessage(savedMessages.join(' '))
     } catch (error) {
       setMessage(`Failed to save preferences: ${error.message}`)
@@ -2316,7 +2309,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                 onChange={() => setSettings(previous => ({ ...previous, publishing_mode: 'automatic' }))}
               />
               <span><strong>Fully automated publishing mode</strong><br />
-                <small>Prepare a longer unverified draft only when at least 600 characters of source text are explicitly approved for full-text use. Otherwise prepare a short briefing. Additional research is optional for publication. Automatic mode schedules eligible attributed briefs or articles without requiring independent verification; manual mode preserves human approval.</small>
+                <small>Prepare eligible complete articles using permitted full text or sufficient independently sourced research. Short RSS briefings are not automatically publishable. Source permissions, minimum article length, required media and content integrity must pass before system authorization. The separate due-publication service must also be active.</small>
               </span>
             </label>
             <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start' }}>
@@ -2329,7 +2322,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                 onChange={() => setSettings(previous => ({ ...previous, publishing_mode: 'manual' }))}
               />
               <span><strong>Human approval mode</strong><br />
-                <small>AI preparation can run when enabled; editors approve the final article.</small>
+                <small>Automation prepares private drafts for editing. Only a human editor can approve and publish. A manually scheduled publication is a separate explicit action.</small>
               </span>
             </label>
           </fieldset>
@@ -2351,7 +2344,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, background: '#f8fafc' }}>
             <strong style={{ display: 'block', marginBottom: 6 }}>Production routes</strong>
             <ol style={{ fontSize: 13, margin: '0 0 0 18px', padding: 0, lineHeight: 1.8 }}>
-              <li><strong>Manual:</strong> collect → edit → verify → queue approval → create website draft → editorial review → publish or schedule.</li>
+              <li><strong>Manual:</strong> collect → research → private draft → human edits and verification → unpublished website draft → approve and click Publish Now.</li>
               <li><strong>Assisted:</strong> generate an unverified briefing → independently edit and fact-check → same approval route.</li>
               <li><strong>Scheduled publication:</strong> approved website articles need a separately configured and verified server-side scheduler; its live status is not established by this source package.</li>
               <li><strong>Scheduled AI preparation:</strong> when explicitly enabled and configured, the server creates private briefings or eligible article drafts. In human approval mode an editor approves the article. Automatic mode schedules eligible attributed source reports without independent verification; the due-time scheduler publishes them.</li>
@@ -2762,6 +2755,8 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                         onClick={() => { setManualEditorId(null); setOpenPhotoToolsId(null) }}>Close editor (keep text in this session)</button>
                     </div>
                     <p style={{ margin: 0, fontSize: 13 }}>Write and verify original reporting. You can revise this pending draft without deleting it. Source attribution is retained on save; approval and publication remain separate.</p>
+                    <PrimeSavedResearchDesk itemId={item.id} currentDraft={manualDrafts[item.id] || ""} disabled={Boolean(manualSavingId) || Boolean(articleResearchBusyId) || Boolean(botBusyId)}
+                      onLoadDraft={body => setManualDrafts(previous => String(previous[item.id] || "").trim() ? previous : ({ ...previous, [item.id]: body }))} />
                     <div style={{ padding: 12, borderRadius: 8, background: '#fff', border: '1px solid #e2e8f0', fontSize: 13 }}>
                       <strong>Original source workspace</strong>
 
@@ -2825,7 +2820,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                     </div>
                     <div style={{ display: 'grid', gap: 9, padding: 13, background: '#fff', border: '1px solid #a7b7c8', borderRadius: 9 }}>
                       <strong>Source Article Extraction — private research reference</strong>
-                      <p style={{ margin: 0, fontSize: 13 }}>Fetch permitted original-source text where separately authorized. Otherwise Prime Bot compares approved RSS publishers and Tavily search leads, deduplicates publisher domains, and assembles a cited research pack. Fallback requires at least two distinct publisher domains and 300 evidence words. Qwen writes original reporting; it must not copy another publisher's article. You can also paste reference material you are entitled to use.</p>
+                      <p style={{ margin: 0, fontSize: 13 }}>Fetch permitted original-source text where separately authorized. Otherwise Prime Bot compares approved RSS publishers and available free discovery leads, deduplicates publisher domains, and assembles a cited research pack. Fallback requires at least two distinct publisher domains and 300 evidence words. Qwen writes original reporting; it must not copy another publisher's article. You can also paste reference material you are entitled to use.</p>
                       <textarea
                         aria-label="Paste original source article for extraction"
                         rows={6}

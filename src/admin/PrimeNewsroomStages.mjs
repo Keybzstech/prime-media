@@ -7,6 +7,9 @@ export const QUEUE_STAGES = Object.freeze([
   ['research_pending', '1 · Research pending'],
   ['research_held', 'Research held'],
   ['research_ready', 'Research evidence ready'],
+  ['ready_to_draft', 'Ready for automated drafting'],
+  ['saved_capture', 'Saved source article reference'],
+  ['manual_pilot', 'Prepared manual editor draft'],
   ['preparation_retry', 'Draft preparation retry'],
   ['preparation_held', 'Draft preparation held'],
   ['needs_draft', '3 · Needs draft'],
@@ -26,6 +29,9 @@ export function applyQueueStage(query, stage) {
     case 'research_pending': return pending().eq('research_status', 'pending')
     case 'research_held': return pending().eq('research_status', 'held')
     case 'research_ready': return pending().eq('research_status', 'candidate_ready')
+    case 'ready_to_draft': return pending().eq('research_status', 'candidate_ready').is('rewritten_draft', null).is('published_article_id', null)
+    case 'saved_capture': return pending().is('published_article_id', null).not('research_evidence->primary_source->>text', 'is', null)
+    case 'manual_pilot': return pending().is('published_article_id', null).eq('research_evidence->manual_editorial_context->>status', 'manual_context_draft_only')
     case 'preparation_retry': return pending().is('rewritten_draft', null).eq('editorial_auto_status','retry')
     case 'preparation_held': return pending().is('rewritten_draft', null).eq('editorial_auto_status','held')
     case 'needs_draft': return pending().is('rewritten_draft', null)
