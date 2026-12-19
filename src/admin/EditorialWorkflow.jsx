@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { resolvePublicByline } from '../lib/publicIdentity.mjs'
 import PrimeClaimReview from './PrimeClaimReview'
+import PrimeImportedReview from './PrimeImportedReviewPanel.mjs'
 
 // The Prime Media — Phase 15D
 // Article workflow stays on the existing, permission-checked Supabase RPCs.
@@ -314,6 +315,7 @@ export default function EditorialWorkflow({ isAdmin = false, onEditDraft }) {
                   {!detailsLoading && detailsArticle && (
                     <>
                       {isAdmin && <PrimeClaimReview key={item.id} articleId={item.id} />}
+                      {isAdmin && unpublished && <PrimeImportedReview key={item.id} articleId={item.id} disabled={busyId !== null} />}
                       {unpublished && onEditDraft && <div style={{display:'grid',gap:8}}><button type="button" className="admin-button admin-primary" disabled={busyId !== null} onClick={()=>editArticleContent(item)}>Edit article directly</button><p>Editors can revise the headline, summary, article body, category and media in the article editor. A content revision returns the story to draft and requires a fresh review before publication.</p><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" className="admin-button" onClick={async()=>{try{await navigator.clipboard.writeText(plainText(detailsArticle.body));report('Draft text copied. Review returned edits before saving.','success')}catch(e){report('Could not copy draft: '+e.message,'error')}}}>Copy draft text</button><a href="https://quillbot.com/" target="_blank" rel="noopener noreferrer">Open QuillBot</a><a href="https://stealthwriter.io/" target="_blank" rel="noopener noreferrer">Open StealthWriter</a></div></div>}
                       <p><strong>Basic content checks:</strong> {checks.length - missing.length}/{checks.length} passed</p>
                       <div style={{ display: 'grid', gap: 5 }}>

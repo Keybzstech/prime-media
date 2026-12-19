@@ -1,0 +1,13 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {buildEditorialReview,articlePhotoPatch,blankReview} from '../src/admin/primeImportedReviewPolicy.mjs'
+const a={id:'a',status:'draft',title:'A factual report',body:'Substantive article',slug:'report',summary:'Summary',category:'News',seo_title:'A factual report',seo_description:'Description',hero_image:'https://example.org/image.jpg',hero_image_credit:null,hero_image_alt:'Photo',is_public:false}
+const q={id:'q',original_url:'https://example.org/story',source_name:'Publisher'}
+const base={facts_checked:true,rights_checked:true,attribution_checked:true,image_checked:true,alt:'Photo of community gathering',credit:'',permission:'Editor confirmed permission for this photograph.',notes:'Verified publication claims against the source records.',showOnPublication:true}
+test('blank credit requires explicit no-credit confirmation',()=>{assert.throws(()=>buildEditorialReview(a,q,null,base),/credit/);const p=buildEditorialReview(a,q,null,{...base,noCredit:true});assert.equal(p.featured_image_credit,null);assert.equal(p.featured_image_credit_required,false);assert.equal(p.editorial_status,'editing')})
+test('credit and licence still required when terms require credit',()=>{const p=buildEditorialReview(a,q,null,{...base,credit:'Photographer'});assert.equal(p.featured_image_credit_required,true);assert.throws(()=>buildEditorialReview(a,q,null,{...base,noCredit:true,permission:''}),/permission/)})
+test('no-credit choice never bypasses factual or image verification',()=>{assert.throws(()=>buildEditorialReview(a,q,null,{...base,noCredit:true,image_checked:false}),/four/);assert.throws(()=>buildEditorialReview(a,q,null,{...base,noCredit:true,facts_checked:false}),/four/)})
+test('manual photo patch preserves photo selection and publication status',()=>{const p=articlePhotoPatch(a,{...base,noCredit:true});assert.equal(p.hero_image_credit,null);assert.equal(p.is_public,true);assert.ok(!('status'in p));assert.ok(!('hero_image'in p));assert.ok(!('published_at'in p))})
+test('form never prechecks unconfirmed verification attestations',()=>{const v=blankReview(a,{facts_checked:true,image_checked:true,featured_image_credit_required:false,featured_image_url:a.hero_image});assert.equal(v.facts_checked,false);assert.equal(v.image_checked,false);assert.equal(v.noCredit,true)})
+
+test('a replacement photograph never inherits a previous no-credit permission',()=>{const v=blankReview(a,{featured_image_credit_required:false,featured_image_url:'https://example.org/old.jpg',featured_image_license:'Permission from old image'});assert.equal(v.noCredit,false);assert.equal(v.permission,'')})
