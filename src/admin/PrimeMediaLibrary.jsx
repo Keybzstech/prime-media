@@ -878,7 +878,7 @@ export default function PrimeMediaLibrary({
               style={{ display: 'block', width: '100%' }}
               maxLength={key === 'url' || key === 'page' ? 2000 : 500}
               value={form[key]}
-              required={required}
+              aria-required={required}
               disabled={busy || disabled}
               onChange={event => patch(key, event.target.value)}
             />
