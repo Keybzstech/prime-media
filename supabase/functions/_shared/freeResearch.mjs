@@ -57,12 +57,12 @@ export function tavilySearchRequest(title, excerpt, hosts, eventTime, now=Date.n
  const headline=plainText(title).slice(0,260);
  if(terms(headline).length<2 || !Array.isArray(hosts) || hosts.length===0 || !Number.isFinite(eventTime) || eventTime>now)return null;
  // Basic search is optimized for focused queries. Use context only for short titles.
- const context=terms(headline).length<=5?plainText(excerpt).slice(0,120):'';
+ const context=terms(headline).length<=5?terms(excerpt).filter(term=>!terms(headline).includes(term)).slice(0,3).join(' '):'';
  // Date-aware search avoids spending the entire result budget on unrelated older articles.
  const day=ms=>new Date(ms).toISOString().slice(0,10);
  const start=day(eventTime-3*86400000);
  const end=day(Math.min(now,eventTime+3*86400000)+86400000);
- return {query:[headline,context].filter(Boolean).join(' '),search_depth:'basic',topic:'news',max_results:12,
+ return {query:[discoveryQuery(headline),context].filter(Boolean).join(' '),search_depth:'basic',topic:'news',max_results:12,
   start_date:start,end_date:end,include_domains:hosts,include_published_date:true,include_answer:false,include_raw_content:false,include_images:false,auto_parameters:false};
 }
 // Only title, direct URL, provider date and provider identity survive discovery.

@@ -58,3 +58,18 @@ test('all five browser publishing endpoints include the exact production origin,
   assert.doesNotThrow(()=>stripTypeScriptTypes(src))
  }
 })
+
+test('research feed intake uses the same explicit summary, publication date and registered URL policy as ingestion',()=>{
+ const src=readFileSync(new URL('../news-article-research/index.ts',import.meta.url),'utf8')
+ assert.match(src,/excerpt: publisherFeedExcerpt\(x\)/)
+ assert.match(src,/const published = feedPublicationTimestamp\(x\)/)
+ assert.match(src,/resolveRegisteredArticle\(link, homepage\)/)
+ assert.match(src,/parseFeed\(xml, homepage.href\)/)
+})
+test('targeted search uses compact headline terms rather than a long original excerpt',async()=>{
+ const {tavilySearchRequest}=await import('../_shared/freeResearch.mjs')
+ const event=Date.parse('2026-12-19T00:00:00Z')
+ const r=tavilySearchRequest('Regional drought threatens harvest','Regional drought threatens harvest. Farmers report severe losses in several counties.',['other.example'],event,event)
+ assert.equal(r.query,'regional drought threatens harvest farmers report severe')
+ assert.equal(r.include_raw_content,false)
+})

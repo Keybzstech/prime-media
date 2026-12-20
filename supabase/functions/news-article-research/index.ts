@@ -9,6 +9,7 @@ import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
 import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey, groupResearchMatches, is360InfoArticle, info360ArticleAllowed } from '../_shared/freeResearch.mjs'
 
 import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount } from '../_shared/researchEligibility.mjs'
+import { publisherFeedExcerpt, feedPublicationTimestamp, resolveRegisteredArticle } from '../_shared/publishingFeedIntake.mjs'
 import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT } from '../_shared/fullArticleExtraction.mjs'
 
 type Row = Record<string, unknown>
@@ -114,18 +115,17 @@ function directPublisherLink(raw: string): string {
   }
   return parsed.toString()
 }
-function parseFeed(xml: string): FeedStory[] {
+function parseFeed(xml: string, homepage?: string): FeedStory[] {
   const parsed = new XMLParser({ ignoreAttributes: false, trimValues: true, processEntities: false }).parse(xml) as Row
   const rss = parsed?.rss as Row | undefined
   const channel = rss?.channel as Row | undefined
   const atom = parsed?.feed as Row | undefined
   const raw = channel?.item ?? atom?.entry ?? []
   return (Array.isArray(raw) ? raw : [raw]).filter(x => x && typeof x === 'object').map((x: Row) => {
-    const published = textOf(x.pubDate ?? x.published ?? x.updated, 120)
-    const d = published && Number.isFinite(Date.parse(published)) ? new Date(Date.parse(published)).toISOString() : ''
-    const rawDesc = x.description ?? x.summary ?? x['content:encoded'] ?? x.content
-    const html = textOf(rawDesc, 3000)
-    return { title: textOf(x.title, 350), url: feedLink(x), excerpt: html.slice(0, 1800), published_at: d }
+    const published = feedPublicationTimestamp(x)
+    const d = Number.isFinite(published) ? new Date(published).toISOString() : ''
+    const link = feedLink(x)
+    return { title: textOf(x.title, 350), url: homepage ? (resolveRegisteredArticle(link, homepage) || '') : link, excerpt: publisherFeedExcerpt(x), published_at: d }
   }).filter(x => x.title && x.url)
 }
 function words(value: string): string[] {
@@ -298,7 +298,7 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
       if (!feedRes.ok || !(feedRes.headers.get('content-type') || '').toLowerCase().match(/xml|rss|atom|text\//)) return []
       const xml = await readLimited(feedRes, 700_000)
       const found: Array<{ source: NewsSource; story: FeedStory; matched: string[]; score: number; domain: string }> = []
-      for (const story of parseFeed(xml).slice(0, 80)) {
+      for (const story of parseFeed(xml, homepage.href).slice(0, 80)) {
         const articleUrl = permittedUrl(story.url)
         if (!articleUrl || hostKey(articleUrl) !== hostKey(homepage) || !sourceResearchUrlAllowed(articleUrl.href)) continue
         const fit = relevance(story.title, story.excerpt, storyTerms)
@@ -513,7 +513,7 @@ async function discoveryEvidence(db: ReturnType<typeof createClient<any>>, item:
       try {
         const response=await fetchApprovedFeed(feedUrl,homepage)
         if(!response.ok || !(response.headers.get('content-type') || '').toLowerCase().match(/xml|rss|atom|text\//)) throw new Error(`HTTP ${response.status} or non-feed response`)
-        const stories=parseFeed(await readLimited(response,500000))
+        const stories=parseFeed(await readLimited(response,500000),homepage.href)
         const candidates:ResearchSource[]=[]
         for(const story of stories) {
           const storyUrl=permittedUrl(story.url)
