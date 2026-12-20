@@ -6,9 +6,10 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
+import { resolveRegisteredArticle, publisherFeedExcerpt, feedPublicationTimestamp } from '../_shared/publishingFeedIntake.mjs'
 
 type FeedItem = Record<string, unknown>
-type Source = { id: string; name: string; feed_url: string; notes?: string | null; full_text_research_allowed: boolean; commercial_republication_allowed: boolean; image_reuse_allowed: boolean; rights_reference: string | null; rights_status: string }
+type Source = { id: string; name: string; feed_url: string; source_homepage: string; notes?: string | null; full_text_research_allowed: boolean; commercial_republication_allowed: boolean; image_reuse_allowed: boolean; rights_reference: string | null; rights_status: string }
 
 // CORS is an origin boundary, not an authorization mechanism. The request
 // still requires a verified Supabase session and an administrator profile.
@@ -113,6 +114,7 @@ function articleLink(item: FeedItem): string {
     if (raw && typeof raw === 'object') {
       const link = raw as FeedItem
       if (link['@_rel'] === 'alternate' && typeof link['@_href'] === 'string') return link['@_href']
+      if (typeof link['#text'] === 'string' && link['#text'].trim()) return link['#text']
     }
   }
   for (const raw of list) {
@@ -458,10 +460,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     const { data: sources, error: sourcesError } = await db
       .from('newsroom_news_sources')
-      .select('id,name,feed_url,full_text_research_allowed,commercial_republication_allowed,image_reuse_allowed,rights_reference,rights_status')
+      .select('id,name,feed_url,source_homepage,full_text_research_allowed,commercial_republication_allowed,image_reuse_allowed,rights_reference,rights_status')
       .eq('enabled', true)
       .eq('usage_permission', 'approved')
       .eq('source_type', 'rss')
+      .neq('rights_status','revoked')
       .order('research_priority', { ascending: true }).order('id')
       .limit(20)
     if (sourcesError) {
@@ -478,6 +481,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       queued: 0,
       duplicates: 0,
       skipped: 0,
+      stale_skipped: 0,
       enriched: 0,
       enrichment_unavailable: 0,
       errors: [] as string[]
@@ -485,12 +489,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     let pageLookups = 0
 
-    for (const source of (sources ?? []) as Source[]) {
+    // Bounded parallel source lanes prevent one slow feed from starving every later publisher.
+    const collectSource = async (source: Source) => {
       let sourcePageLookups = 0
       const feedUrl = publicHttpsUrl(source.feed_url)
       if (!feedUrl) {
         report.errors.push(source.name + ': invalid public HTTPS feed URL')
-        continue
+        return
       }
       try {
         const feedHost = new URL(feedUrl).hostname
@@ -509,13 +514,22 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
         for (const item of items) {
           const title = clean(item.title, 500)
-          const originalUrl = publicHttpsUrl(articleLink(item))
+          const originalUrl = resolveRegisteredArticle(articleLink(item),source.source_homepage)
           if (!title || !originalUrl) {
             report.skipped++
             continue
           }
+          const timestamp = feedPublicationTimestamp(item)
+          const ageMs = Number.isFinite(timestamp) ? Date.now() - timestamp : Infinity
+          if (!Number.isFinite(timestamp) || ageMs > 72 * 60 * 60_000 || ageMs < 0) {
+            report.skipped++
+            report.stale_skipped++
+            continue
+          }
           const externalId = clean(item.guid ?? item.id, 500) || originalUrl
-          const sourceExcerpt = clean(item.description ?? item.summary ?? item['content:encoded'], 600)
+          // Only explicit publisher-supplied summaries count as RSS excerpts.
+          // Do not fall back to unrestricted full article content:encoded.
+          const sourceExcerpt = publisherFeedExcerpt(item)
           // Full-text and images are kept private and are only stored when the
           // source record explicitly documents permission for those uses.
           const rightsEvidence = Boolean(String(source.rights_reference || '').trim()) && ['approved','partial'].includes(source.rights_status)
@@ -531,9 +545,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
             sourcePageLookups++
             images = await imageCandidatesFromArticlePage(originalUrl)
           }
-          const dateText = clean(item.pubDate ?? item.published ?? item.updated, 120)
-          const timestamp = dateText ? Date.parse(dateText) : NaN
-
           const baseRow = {
             source_id: source.id,
             source_name: source.name,
@@ -588,6 +599,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
         report.errors.push(source.name + ': ' + detail)
       }
     }
+    const registeredSources=(sources??[]) as Source[]
+    for(let offset=0;offset<registeredSources.length;offset+=3) await Promise.all(registeredSources.slice(offset,offset+3).map(collectSource))
 
     if (scheduledRun) {
       const { error: finishError } = await db.rpc(
@@ -620,3 +633,4 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return respond(origin, 500, { error: 'Unexpected news automation error. See Edge Function logs.' })
   }
 })
+

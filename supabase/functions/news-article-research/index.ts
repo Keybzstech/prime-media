@@ -6,7 +6,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { parseHTML } from 'npm:linkedom@0.18.12'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
-import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed } from '../_shared/freeResearch.mjs'
+import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey } from '../_shared/freeResearch.mjs'
 
 import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount } from '../_shared/researchEligibility.mjs'
 import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT } from '../_shared/fullArticleExtraction.mjs'
@@ -62,9 +62,7 @@ const hostKey = (url: URL) => url.hostname.toLowerCase().replace(/^www\./, '')
 const MULTI_LABEL_SUFFIXES = new Set(['co.uk','org.uk','ac.uk','gov.uk','com.au','net.au','org.au','co.nz','org.nz','co.ke','or.ke','go.ke','ac.ke','com.ug','co.ug','go.ug','co.tz','or.tz','co.za','org.za','com.ng','com.gh','com.in','co.in'])
 function publisherKey(host: string): string {
   const labels = String(host || '').toLowerCase().replace(/^www\./, '').split('.').filter(Boolean)
-  if (labels.length <= 2) return labels.join('.')
-  const suffix2 = labels.slice(-2).join('.')
-  return MULTI_LABEL_SUFFIXES.has(suffix2) ? labels.slice(-3).join('.') : labels.slice(-2).join('.')
+  return independentPublisherKey(host)
 }
 function isPrivateV4(ip: string): boolean {
   const a = ip.split('.').map(Number)
@@ -236,7 +234,7 @@ function approvedPublisherFeedRedirect(current: string, location: string, homepa
     const base = new URL(current)
     const next = new URL(location, base)
     if (next.protocol !== 'https:' || next.username || next.password || next.port) return null
-    if (publisherKey(hostKey(next)) !== publisherKey(hostKey(homepage))) return null
+    if (!approvedFeedHost(next.href,homepage.href)) return null
     next.hash = ''
     return next
   } catch {
@@ -247,7 +245,7 @@ function approvedPublisherFeedRedirect(current: string, location: string, homepa
 async function fetchApprovedFeed(feedUrl: URL, homepage: URL): Promise<Response> {
   let target = feedUrl
   for (let hop = 0; hop <= 2; hop++) {
-    if (publisherKey(hostKey(target)) !== publisherKey(hostKey(homepage)) || !permittedUrl(target.href) || !await publiclyResolved(target.hostname)) {
+    if (!approvedFeedHost(target.href,homepage.href) || !permittedUrl(target.href) || !await publiclyResolved(target.hostname)) {
       throw new Error('Feed redirect destination is not an approved public publisher host')
     }
     const response = await fetch(target.toString(), {
@@ -260,7 +258,7 @@ async function fetchApprovedFeed(feedUrl: URL, homepage: URL): Promise<Response>
       const location = response.headers.get('Location')
       await response.body?.cancel().catch(() => {})
       const next = location ? approvedPublisherFeedRedirect(target.href, location, homepage) : null
-      if (!next || publisherKey(hostKey(next)) !== publisherKey(hostKey(homepage)) || hop === 2) {
+      if (!next || !approvedFeedHost(next.href,homepage.href) || hop === 2) {
         throw new Error('Publisher feed redirect rejected (cross-publisher or redirect limit)')
       }
       target = next
@@ -283,7 +281,7 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
     if (source.id === item.source_id || !approvedResearchPublisher(source)) return [] as Array<{ source: NewsSource; story: FeedStory; matched: string[]; score: number; domain: string }>
     const feedUrl = permittedUrl(source.feed_url)
     const homepage = permittedUrl(source.source_homepage)
-    if (!feedUrl || !homepage || publisherKey(hostKey(feedUrl)) !== publisherKey(hostKey(homepage))) return []
+    if (!feedUrl || !homepage || !approvedFeedHost(feedUrl.href,homepage.href)) return []
     const domain = publisherKey(hostKey(homepage))
     if (domain === publisherKey(originalHost) || !await publiclyResolved(feedUrl.hostname)) return []
     try {
@@ -508,7 +506,7 @@ async function discoveryEvidence(db: ReturnType<typeof createClient<any>>, item:
     }
     const feed=async():Promise<ResearchSource[]>=>{
       const feedUrl=permittedUrl(source.feed_url)
-      if(!feedUrl || publisherKey(hostKey(feedUrl))!==domain) return []
+      if(!feedUrl || !approvedFeedHost(feedUrl.href,homepage.href)) return []
       try {
         const response=await fetchApprovedFeed(feedUrl,homepage)
         if(!response.ok || !(response.headers.get('content-type') || '').toLowerCase().match(/xml|rss|atom|text\//)) throw new Error(`HTTP ${response.status} or non-feed response`)
@@ -545,7 +543,7 @@ async function tavilyResearch(db: ReturnType<typeof createClient<any>>, item: Ro
     const original=String(item.original_url || '')
     const eventTime=Date.parse(String(item.source_published_at || ''))
     const hosts=tavilySearchHosts(data || [],original,item.source_id,existing)
-    const request=tavilySearchRequest(item.title,item.source_excerpt,hosts)
+    const request=tavilySearchRequest(item.title,item.source_excerpt,hosts,eventTime)
     if(!request || !Number.isFinite(eventTime)) {
       limitations.push('Tavily search skipped: dated headline and alternate authorized publisher are required.')
       return []
@@ -628,7 +626,7 @@ Deno.serve(async req => {
       : { data: null, error: null }
     if (sourceError) throw sourceError
     if (!source || !approvedResearchPublisher(source)) return reply(origin, 403, { error: 'Source must remain approved and enabled' })
-    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'25-authorized-targeted-discovery',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
+    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'26-dated-publisher-discovery',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
     const approvedPrimary = Boolean(source?.enabled && source.usage_permission === 'approved' && canExtractResearchText(source))
     const homepage = permittedUrl(source?.source_homepage)
     if (approvedPrimary && homepage && hostKey(original) === hostKey(homepage)) {
@@ -717,7 +715,7 @@ Deno.serve(async req => {
       publisher_domains: publisherDomains,
       mode: primary ? 'authorized_original_article' : webCount ? 'tavily_web_research' : independent.length ? 'independent_rss_research' : 'insufficient_research',
       web_match_count: webCount,
-      function_version: '25-authorized-targeted-discovery',
+      function_version: '26-dated-publisher-discovery',
       cleaned: pack,
       research_pack: pack,
       words: totalWords,

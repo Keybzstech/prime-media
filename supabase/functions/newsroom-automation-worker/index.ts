@@ -6,6 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation, scheduledResearchPayload, selectResearchBatch, authorizedResearchSource, rankResearchQueueCandidates, researchHoldRetryMinutes } from '../_shared/automationPolicy.mjs'
 import { calculateAutomationRunStatus } from '../_shared/automationRunStatus.mjs'
 import { processTrustedPublicationBatch } from '../_shared/publicationHandoff.mjs'
+import { processManualVerificationDrafts } from '../_shared/manualVerificationDraft.mjs'
 
 import { discoverPhotoLeads, availablePhotoProviders, photoRecoveryProviders, oldestPhotoRow, cataloguePayloadError, isCatalogueOverload, PHOTO_DISCOVERY_RETRY_MS, PHOTO_NO_MATCH_RETRY_MS } from '../_shared/scheduledPhotoDiscovery.mjs'
 
@@ -257,11 +258,10 @@ function visionImage(images: unknown): string | null {
 }
 
 async function processSourceVision(
-  db: ReturnType<typeof createClient<any>>
+  db: ReturnType<typeof createClient<any>>, automatic=false
 ): Promise<void> {
 
-  const eligible = () => db.from('newsroom_ingestion_queue')
-    .select('id,title,source_images,photo_discovery')
+  const eligible = () => (automatic ? db.from('newsroom_ingestion_queue').select('id,title,source_images,photo_discovery').eq('research_status','candidate_ready') : db.from('newsroom_ingestion_queue').select('id,title,source_images,photo_discovery')) 
     .eq('review_status','pending')
     .is('selected_media_id',null)
     .is('published_article_id',null)
@@ -682,6 +682,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
     research_authorized_selected: 0,
     research_ready: 0,
     research_held: 0,
+    manual_verification_submitted: 0,
+    manual_verification_pending: 0,
+    manual_verification_saved: 0,
+    manual_verification_screened_out: 0,
     scanned: 0,
     attempted: 0,
     drafted: 0,
@@ -713,7 +717,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
   try {
     const { data: settings, error: settingsError } = await db
       .from('newsroom_automation_settings')
-      .select('editorial_auto_enabled,publishing_mode,approval_mode,editorial_interval_minutes')
+      .select('editorial_auto_enabled,publishing_mode,approval_mode,editorial_interval_minutes,ai_primary_provider,ai_primary_model')
       .eq('id', 1)
       .maybeSingle()
     if (settingsError) throw new Error(`Could not load newsroom automation settings: ${settingsError.message}`)
@@ -746,6 +750,27 @@ Deno.serve(async (request: Request): Promise<Response> => {
       report.errors.push(error instanceof Error ? error.message : 'Trusted-source publication handoff failed')
     }
 
+    // In manual mode, use held authorized article captures for private verification
+    // drafts only. No evidence gate, source permission, or approval is changed.
+    // This lane runs before slow independent research, with a bounded local-only batch.
+    if (settings.publishing_mode === 'manual' && Deno.env.get('PRIME_MEDIA_LOCAL_QUEUE_ENABLED') === 'true') {
+      try {
+        const verification = await processManualVerificationDrafts(db, settings)
+        report.manual_verification_submitted = verification.submitted
+        report.manual_verification_pending = verification.pending
+        report.manual_verification_saved = verification.saved
+        report.manual_verification_screened_out = verification.screened_out
+        report.local_jobs_pending += verification.pending
+        report.drafted += verification.saved
+        report.article_drafts_saved += verification.saved
+        if (verification.saved > 0) report.providers_used.push('ollama/qwen2.5:3b')
+        for (const error of verification.errors) report.errors.push('Manual verification draft: ' + error)
+      } catch (error) {
+        report.errors.push('Manual verification draft: ' + (error instanceof Error ? error.message : 'Preparation failed'))
+      }
+    }
+
+    if (settings.publishing_mode === 'manual') {
     const now = new Date().toISOString()
     const queueColumns = 'id,title,source_excerpt,source_full_text,full_text_permission,review_status,rewritten_draft,editorial_auto_attempts'
 
@@ -919,118 +944,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       }
     }
 
-    // Research one fresh and one older due brief per free-only run, concurrently.
-    // When optional paid web research is explicitly enabled, retain the one-item cap.
-    // Never interpret research candidates as independently verified facts.
-    if (!configFailure) {
-      try {
-        const { data: researchSources, error: researchSourcesError } = await db
-          .from('newsroom_news_sources')
-          .select('id,enabled,usage_permission,rights_status,full_text_research_allowed,rights_reference,source_homepage')
-          .eq('enabled', true)
-          .eq('usage_permission', 'approved')
-          .neq('rights_status', 'revoked')
-        if (researchSourcesError) throw researchSourcesError
-        const researchSourceIds = (researchSources || []).map((source: { id: string }) => source.id)
-        const researchNow = new Date().toISOString()
-        const researchCutoff = new Date(Date.now()-86400000).toISOString()
-        const dueResearch = () => db
-          .from('newsroom_ingestion_queue')
-          .select('id,title,source_id,original_url,source_published_at,fetched_at,research_attempted_at,research_status')
-          .in('source_id', researchSourceIds)
-          .eq('review_status', 'pending')
-          .is('rewritten_draft', null)
-          .is('published_article_id', null)
-          .neq('research_status', 'candidate_ready')
-          .eq('research_editorial_done', false)
-          .or(`research_next_attempt_at.is.null,research_next_attempt_at.lte.${researchNow}`)
-          .or(`research_attempted_at.is.null,research_attempted_at.lt.${researchCutoff}`)
-        if (researchSourceIds.length) {
-          const authIds = (researchSources || []).filter(authorizedResearchSource).map(source => source.id)
-          // Bounded metadata shortlists. Never send previews to Qwen or
-          // mark them as evidence; the research endpoint rechecks every gate.
-          const untriedFirst = (query: any) => query.order('research_attempted_at', { ascending: true, nullsFirst: true })
-          const newestQuery = untriedFirst(dueResearch()).order('fetched_at', { ascending: false }).order('id').limit(12)
-          const oldestQuery = scheduledWebResearchEnabled ? Promise.resolve({ data: [], error: null }) : untriedFirst(dueResearch()).order('fetched_at', { ascending: true }).order('id').limit(12)
-          const authorizedQuery = authIds.length ? untriedFirst(dueResearch().in('source_id',authIds)).order('fetched_at',{ascending:false}).order('id').limit(12) : Promise.resolve({data:[],error:null})
-          const [newest, oldest, authorized] = await Promise.all([newestQuery, oldestQuery, authorizedQuery])
-          if (newest.error) throw newest.error
-          if (oldest.error) throw oldest.error
-          if (authorized.error) throw authorized.error
-          const loadPreview = async (items: any[]) => {
-            const dates = items.map(item=>Date.parse(item.source_published_at || '')).filter(Number.isFinite)
-            if (!dates.length) return []
-            const start = new Date(Math.min(...dates)-3*86400000).toISOString()
-            const end = new Date(Math.max(...dates)+3*86400000).toISOString()
-            const {data,error} = await db.from('newsroom_ingestion_queue')
-              .select('id,source_id,title,original_url,source_published_at,source_excerpt')
-              .in('source_id',researchSourceIds).gte('source_published_at',start).lte('source_published_at',end)
-              .order('source_published_at',{ascending:false}).limit(350)
-            // Prefilter failure is not a research failure; retain FIFO fallback.
-            return error ? [] : data || []
-          }
-          const [freshPreview, oldPreview, authorizedPreview] = await Promise.all([
-            loadPreview(newest.data || []),loadPreview(oldest.data || []),loadPreview(authorized.data || [])
-          ])
-          const fresh = rankResearchQueueCandidates([...(newest.data||[]),...(authorized.data||[])],[...freshPreview,...authorizedPreview],researchSources||[])
-          // Backlog lane is separately ranked; it cannot starve behind the fresh lane.
-          const backlog = rankResearchQueueCandidates(oldest.data||[],oldPreview,researchSources||[])
-          const candidates = selectResearchBatch(fresh.slice(0,1),[...backlog,...fresh.slice(1)],scheduledWebResearchEnabled)
-          report.research_shortlisted = new Set([...(newest.data||[]),...(oldest.data||[]),...(authorized.data||[])].map(x=>x.id)).size
-          report.research_preview_rows = new Set([...freshPreview,...oldPreview,...authorizedPreview].map(x=>x.id)).size
-          report.research_authorized_selected = candidates.filter(x=>authIds.includes(x.source_id)).length
-          const outcomes = await Promise.allSettled(candidates.map(async (candidate) => {
-          report.research_attempted++
-          const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/news-article-research`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json', 'x-newsroom-cron-secret': expected },
-            body: JSON.stringify(scheduledResearchPayload(candidate.id, scheduledWebResearchEnabled)),
-            signal: AbortSignal.timeout(60000)
-          }).catch(() => new Response('{}', { status: 504 }))
-          const result = await response.json().catch(() => ({}))
-          const ready = response.ok && result.ok === true && result.research_ready === true
-          if (!response.ok || result.ok !== true) {
-            const {error: retryError} = await db.from('newsroom_ingestion_queue').update({research_next_attempt_at:isoAfter(30),research_editorial_error:`Research HTTP ${response.status}`}).eq('id',candidate.id).eq('review_status','pending').is('published_article_id',null).is('rewritten_draft',null).eq('research_editorial_done',false).neq('research_status','candidate_ready')
-            if (retryError) throw retryError
-            throw new Error(`Research endpoint HTTP ${response.status}; previous evidence retained.`)
-          }
-          const evidence = {
-            ok: true, function_version: result.function_version, mode: result.mode, research_summary: result.research_summary,
-            research_pack: result.research_pack, sources: result.sources, primary_source: result.primary_source ?? null, limitations: result.limitations,
-            discovery_leads: Array.isArray(result.discovery_leads) ? result.discovery_leads.slice(0,12) : [],
-            original_url: result.original_url, rights_note: result.rights_note
-          }
-          // Fetch only the chosen row's prior evidence, not all shortlist bodies.
-          const {data: previous,error: previousError} = await db.from('newsroom_ingestion_queue')
-            .select('research_status,research_evidence').eq('id',candidate.id).eq('review_status','pending')
-            .is('published_article_id',null).is('rewritten_draft',null).eq('research_editorial_done',false).neq('research_status','candidate_ready').maybeSingle()
-          if (previousError) throw previousError
-          if (!previous) return
-          if (previous.research_evidence != null) {
-            const {error: archiveError} = await db.from('newsroom_research_evidence_archive').insert({
-              queue_id: candidate.id, source_id: candidate.source_id, prior_research_status: previous.research_status,
-              research_evidence: previous.research_evidence,
-              archive_reason: 'Preserved before scheduled research refresh.'
-            })
-            if (archiveError) throw archiveError
-          }
-          // Store evidence separately; never change source_full_text or full_text_permission.
-          const { data: saved, error: saveError } = await db.from('newsroom_ingestion_queue')
-            .update({ research_evidence: evidence, research_attempted_at: new Date().toISOString(), research_status: ready ? 'candidate_ready' : 'held', research_next_attempt_at: ready ? null : isoAfter(researchHoldRetryMinutes(candidate)), research_editorial_attempts: 0, research_editorial_due_at: null, research_editorial_error: ready ? null : (Array.isArray(result.limitations) ? result.limitations.join(' ').slice(0,1000) : `Research HTTP ${response.status}`) })
-            .eq('id', candidate.id).eq('review_status', 'pending').is('published_article_id', null).is('rewritten_draft', null).eq('research_editorial_done',false).neq('research_status','candidate_ready').select('id').maybeSingle()
-          if (saveError) throw saveError
-          if (!saved) return
-          if (ready) report.research_ready++
-          else report.research_held++
-          }))
-          for (const outcome of outcomes) if (outcome.status === 'rejected') {
-            report.errors.push(`Research item: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`)
-          }
-        }
-      } catch (error) {
-        report.errors.push(`Research continuation: ${error instanceof Error ? error.message : 'Research request failed'}`)
-      }
-    }
+    } // End manual single-source drafting lane.
 
     // Continue one researched brief, with its own bounded retry clock. No approval or publication here.
     if (!configFailure) {
@@ -1053,8 +967,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
           const pending = res.status === 202 && result.error_code === 'AI_LOCAL_JOB_PENDING'
           const done = res.ok && result.draft_saved === true && Boolean(result.editorial_work_id)
           const attempts = Number(candidate.research_editorial_attempts || 0) + 1
-          const staleEvidence = res.status === 403 || (res.status === 422 && /research evidence|publisher authorization|research source authorization/i.test(String(result.error || ''))) 
-          const {error: updateError} = await db.from('newsroom_ingestion_queue').update({...(staleEvidence ? {research_status:'held',research_next_attempt_at:isoAfter(30),research_attempted_at:null} : {}), research_editorial_attempts: pending ? candidate.research_editorial_attempts : attempts, research_editorial_due_at:isoAfter(pending ? 2 : retryDelayMinutes(attempts)),research_editorial_error:done || pending ? null : String(result.error || `Continuation HTTP ${res.status}`).slice(0,1000)}).eq('id',candidate.id)
+          const staleEvidence = res.status === 403 || (res.status === 422 && /research evidence|publisher authorization|research source authorization|research gate/i.test(String(result.error || ''))) 
+          const {error: updateError} = await db.from('newsroom_ingestion_queue').update({...(staleEvidence ? {research_status:'held',research_next_attempt_at:isoAfter(30),research_attempted_at:null} : {}), research_editorial_attempts: pending ? candidate.research_editorial_attempts : attempts, research_editorial_due_at:done ? null : isoAfter(pending ? 2 : retryDelayMinutes(attempts)),research_editorial_error:done || pending ? null : String(result.error || `Continuation HTTP ${res.status}`).slice(0,1000)}).eq('id',candidate.id)
           if(updateError) throw updateError
           if(done) {
             report.drafted++
@@ -1072,7 +986,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!configFailure &&
         Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
       try {
-        await processSourceVision(db)
+        await processSourceVision(db,settings.publishing_mode==='automatic')
       } catch (error) {
         report.errors.push(
           'Source vision: ' +
@@ -1095,8 +1009,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const readyProviders = availablePhotoProviders(providerStates, now)
         // Keep the one-story cap and existing provider pacer. If all providers
         // are paused, do not consume a queue item's retry interval.
-        const eligible = () => db.from('newsroom_ingestion_queue')
-          .select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,rewritten_draft').eq('review_status','pending')
+        const photoBase = () => db.from('newsroom_ingestion_queue').select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,rewritten_draft')
+        const eligible = () => (settings.publishing_mode==='automatic' ? photoBase().eq('research_status','candidate_ready') : photoBase()).eq('review_status','pending')
           .is('published_article_id',null).is('selected_media_id',null)
           .is('photo_discovery->leads->0',null)
           .order('photo_discovery_attempted_at',{ascending:true,nullsFirst:true}).order('id')
@@ -1185,9 +1099,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // This path is independent of discovery so a temporary provider/optimizer outage does not strand a draft.
     if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
       const retryCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString()
-      const retryRows = await db.from('newsroom_ingestion_queue')
-        .select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,rewritten_draft')
-        .eq('review_status','pending').not('rewritten_draft','is',null)
+      const retryBase = db.from('newsroom_ingestion_queue').select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,rewritten_draft')
+      const retryRows = await (settings.publishing_mode==='automatic' ? retryBase.eq('research_status','candidate_ready') : retryBase).eq('review_status','pending').not('rewritten_draft','is',null)
         .is('published_article_id',null).is('selected_media_id',null)
         .not('photo_discovery->leads->0','is',null)
         .or('photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.' + retryCutoff)
@@ -1225,6 +1138,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             .is('published_article_id',null).is('selected_media_id',null)
             .not('photo_discovery->leads->0','is',null)
             .or('photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.' + retryCutoff)
+          if(settings.publishing_mode==='automatic') retryQuery=retryQuery.eq('research_status','candidate_ready')
           retryQuery = item.photo_discovery_attempted_at == null
             ? retryQuery.is('photo_discovery_attempted_at', null)
             : retryQuery.eq('photo_discovery_attempted_at', item.photo_discovery_attempted_at)
@@ -1252,6 +1166,124 @@ Deno.serve(async (request: Request): Promise<Response> => {
       }
     }
 
+    // Research one fresh and one older due brief per free-only run, concurrently.
+    // When optional paid web research is explicitly enabled, retain the one-item cap.
+    // Never interpret research candidates as independently verified facts.
+    if (!configFailure) {
+      try {
+        const { data: researchSources, error: researchSourcesError } = await db
+          .from('newsroom_news_sources')
+          .select('id,enabled,usage_permission,rights_status,full_text_research_allowed,rights_reference,source_homepage')
+          .eq('enabled', true)
+          .eq('usage_permission', 'approved')
+          .neq('rights_status', 'revoked')
+        if (researchSourcesError) throw researchSourcesError
+        const researchSourceIds = (researchSources || []).map((source: { id: string }) => source.id)
+        const researchNow = new Date().toISOString()
+        const researchCutoff = new Date(Date.now()-60*60000).toISOString()
+        const dueResearch = () => db
+          .from('newsroom_ingestion_queue')
+          .select('id,title,source_id,original_url,source_published_at,fetched_at,research_attempted_at,research_status')
+          .in('source_id', researchSourceIds)
+          .eq('review_status', 'pending')
+          .is('rewritten_draft', null)
+          .is('published_article_id', null)
+          .neq('research_status', 'candidate_ready')
+          .eq('research_editorial_done', false)
+          // Never spend research effort on stale or future-dated RSS items.
+          .gte('source_published_at', new Date(Date.now()-72*60*60000).toISOString())
+          .lte('source_published_at', researchNow)
+          .or(`research_next_attempt_at.is.null,research_next_attempt_at.lte.${researchNow}`)
+          .or(`research_attempted_at.is.null,research_attempted_at.lt.${researchCutoff}`)
+        if (researchSourceIds.length) {
+          const authIds = (researchSources || []).filter(authorizedResearchSource).map(source => source.id)
+          // Bounded metadata shortlists. Never send previews to Qwen or
+          // mark them as evidence; the research endpoint rechecks every gate.
+          const untriedFirst = (query: any) => query.order('research_attempted_at', { ascending: true, nullsFirst: true })
+          const newestQuery = untriedFirst(dueResearch()).order('fetched_at', { ascending: false }).order('id').limit(80)
+          const oldestQuery = untriedFirst(dueResearch()).order('fetched_at', { ascending: true }).order('id').limit(80)
+          const authorizedQuery = authIds.length ? untriedFirst(dueResearch().in('source_id',authIds)).order('fetched_at',{ascending:false}).order('id').limit(40) : Promise.resolve({data:[],error:null})
+          const [newest, oldest, authorized] = await Promise.all([newestQuery, oldestQuery, authorizedQuery])
+          if (newest.error) throw newest.error
+          if (oldest.error) throw oldest.error
+          if (authorized.error) throw authorized.error
+          const loadPreview = async (items: any[]) => {
+            const dates = items.map(item=>Date.parse(item.source_published_at || '')).filter(Number.isFinite)
+            if (!dates.length) return []
+            const start = new Date(Math.min(...dates)-3*86400000).toISOString()
+            const end = new Date(Math.max(...dates)+3*86400000).toISOString()
+            const {data,error} = await db.from('newsroom_ingestion_queue')
+              .select('id,source_id,title,original_url,source_published_at,source_excerpt')
+              .in('source_id',researchSourceIds).gte('source_published_at',start).lte('source_published_at',end)
+              .order('source_published_at',{ascending:false}).limit(1000)
+            // Prefilter failure is not a research failure; retain FIFO fallback.
+            return error ? [] : data || []
+          }
+          const [freshPreview, oldPreview, authorizedPreview] = await Promise.all([
+            loadPreview(newest.data || []),loadPreview(oldest.data || []),loadPreview(authorized.data || [])
+          ])
+          const options = {automatic:settings.publishing_mode==='automatic'}
+          const fresh = rankResearchQueueCandidates([...(newest.data||[]),...(authorized.data||[])],[...freshPreview,...authorizedPreview],researchSources||[],options)
+          // Backlog lane is separately ranked; it cannot starve behind the fresh lane.
+          const backlog = rankResearchQueueCandidates(oldest.data||[],oldPreview,researchSources||[],options)
+          const paidRanked = scheduledWebResearchEnabled ? rankResearchQueueCandidates([...fresh,...backlog],[...freshPreview,...oldPreview,...authorizedPreview],researchSources||[],options) : []
+          const candidates = scheduledWebResearchEnabled ? selectResearchBatch(paidRanked,[],true) : selectResearchBatch(fresh.slice(0,1),[...backlog,...fresh.slice(1)],false)
+          report.research_shortlisted = new Set([...(newest.data||[]),...(oldest.data||[]),...(authorized.data||[])].map(x=>x.id)).size
+          report.research_preview_rows = new Set([...freshPreview,...oldPreview,...authorizedPreview].map(x=>x.id)).size
+          report.research_authorized_selected = candidates.filter(x=>authIds.includes(x.source_id)).length
+          const outcomes = await Promise.allSettled(candidates.map(async (candidate) => {
+          report.research_attempted++
+          const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/news-article-research`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json', 'x-newsroom-cron-secret': expected },
+            body: JSON.stringify(scheduledResearchPayload(candidate.id, scheduledWebResearchEnabled)),
+            signal: AbortSignal.timeout(60000)
+          }).catch(() => new Response('{}', { status: 504 }))
+          const result = await response.json().catch(() => ({}))
+          const ready = response.ok && result.ok === true && result.research_ready === true
+          if (!response.ok || result.ok !== true) {
+            const {error: retryError} = await db.from('newsroom_ingestion_queue').update({research_next_attempt_at:isoAfter(30),research_editorial_error:`Research HTTP ${response.status}`}).eq('id',candidate.id).eq('review_status','pending').is('published_article_id',null).is('rewritten_draft',null).eq('research_editorial_done',false).neq('research_status','candidate_ready')
+            if (retryError) throw retryError
+            throw new Error(`Research endpoint HTTP ${response.status}; previous evidence retained.`)
+          }
+          const evidence = {
+            ok: true, function_version: result.function_version, mode: result.mode, research_summary: result.research_summary,
+            research_pack: result.research_pack, sources: result.sources, primary_source: result.primary_source ?? null, limitations: result.limitations,
+            discovery_leads: Array.isArray(result.discovery_leads) ? result.discovery_leads.slice(0,12) : [],
+            original_url: result.original_url, rights_note: result.rights_note
+          }
+          // Fetch only the chosen row's prior evidence, not all shortlist bodies.
+          const {data: previous,error: previousError} = await db.from('newsroom_ingestion_queue')
+            .select('research_status,research_evidence').eq('id',candidate.id).eq('review_status','pending')
+            .is('published_article_id',null).is('rewritten_draft',null).eq('research_editorial_done',false).neq('research_status','candidate_ready').maybeSingle()
+          if (previousError) throw previousError
+          if (!previous) return
+          if (previous.research_evidence != null) {
+            const {error: archiveError} = await db.from('newsroom_research_evidence_archive').insert({
+              queue_id: candidate.id, source_id: candidate.source_id, prior_research_status: previous.research_status,
+              research_evidence: previous.research_evidence,
+              archive_reason: 'Preserved before scheduled research refresh.'
+            })
+            if (archiveError) throw archiveError
+          }
+          // Store evidence separately; never change source_full_text or full_text_permission.
+          const { data: saved, error: saveError } = await db.from('newsroom_ingestion_queue')
+            .update({ research_evidence: evidence, research_attempted_at: new Date().toISOString(), research_status: ready ? 'candidate_ready' : 'held', research_next_attempt_at: ready ? null : isoAfter(researchHoldRetryMinutes(candidate)), research_editorial_attempts: 0, research_editorial_due_at: null, research_editorial_error: ready ? null : (Array.isArray(result.limitations) ? result.limitations.join(' ').slice(0,1000) : `Research HTTP ${response.status}`) })
+            .eq('id', candidate.id).eq('review_status', 'pending').is('published_article_id', null).is('rewritten_draft', null).eq('research_editorial_done',false).neq('research_status','candidate_ready').select('id').maybeSingle()
+          if (saveError) throw saveError
+          if (!saved) return
+          if (ready) report.research_ready++
+          else report.research_held++
+          }))
+          for (const outcome of outcomes) if (outcome.status === 'rejected') {
+            report.errors.push(`Research item: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`)
+          }
+        }
+      } catch (error) {
+        report.errors.push(`Research continuation: ${error instanceof Error ? error.message : 'Research request failed'}`)
+      }
+    }
+
     runStatus = calculateAutomationRunStatus(report, { configFailure })
     const { error: logError } = await db.from('newsroom_automation_run_log').insert({
       run_type: 'editorial_preparation',
@@ -1275,6 +1307,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
         research_authorized_selected: report.research_authorized_selected,
         research_ready: report.research_ready,
         research_held: report.research_held,
+        manual_verification_submitted: report.manual_verification_submitted,
+        manual_verification_pending: report.manual_verification_pending,
+        manual_verification_saved: report.manual_verification_saved,
+        manual_verification_screened_out: report.manual_verification_screened_out,
         scanned: report.scanned,
         briefings_saved: report.briefings_saved,
         article_drafts_saved: report.article_drafts_saved,
@@ -1323,7 +1359,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         drafted: report.drafted,
         held: report.held,
         error_count: report.errors.length,
-        details: { scanned: report.scanned, briefings_saved: report.briefings_saved, article_drafts_saved: report.article_drafts_saved, retried: report.retried, local_jobs_pending: report.local_jobs_pending, approval_mode: report.approval_mode, approval_mode_mismatch: report.approval_mode_mismatch, system_authorization_pending: report.system_authorization_pending, publication_scheduled: report.publication_scheduled, publication_held: report.publication_held, publication_awaiting_readiness: report.publication_awaiting_readiness, publication_handoff_skipped: report.publication_handoff_skipped, editorial_work_created: report.editorial_work_created, fallback_used_count: report.fallback_used_count, providers_used: report.providers_used, errors: report.errors.slice(0, 20), scan_limit: scanLimit, max_drafts_per_run: maxDraftsPerRun, config_failure: configFailure }
+        details: { manual_verification_saved: report.manual_verification_saved, manual_verification_submitted: report.manual_verification_submitted, manual_verification_pending: report.manual_verification_pending, manual_verification_screened_out: report.manual_verification_screened_out, scanned: report.scanned, briefings_saved: report.briefings_saved, article_drafts_saved: report.article_drafts_saved, retried: report.retried, local_jobs_pending: report.local_jobs_pending, approval_mode: report.approval_mode, approval_mode_mismatch: report.approval_mode_mismatch, system_authorization_pending: report.system_authorization_pending, publication_scheduled: report.publication_scheduled, publication_held: report.publication_held, publication_awaiting_readiness: report.publication_awaiting_readiness, publication_handoff_skipped: report.publication_handoff_skipped, editorial_work_created: report.editorial_work_created, fallback_used_count: report.fallback_used_count, providers_used: report.providers_used, errors: report.errors.slice(0, 20), scan_limit: scanLimit, max_drafts_per_run: maxDraftsPerRun, config_failure: configFailure }
       })).catch(() => null)
       await Promise.resolve(db.rpc('newsroom_finish_scheduled_editorial_run', { p_status: failureStatus })).catch(() => null)
     }

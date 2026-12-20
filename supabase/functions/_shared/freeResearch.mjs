@@ -6,13 +6,27 @@ export function discoveryQuery(title) { return terms(title).slice(0,6).join(' ')
 function safeUrl(value) { try { const u=new URL(value); if(u.protocol!=='https:' || u.username || u.password || u.port || !u.hostname.includes('.') || /^[0-9.]+$/.test(u.hostname) || /\.(local|internal|localhost|invalid)$/.test(u.hostname)) return null; u.hash=''; return u } catch {return null} }
 const multi = new Set('co.ke or.ke go.ke ac.ke co.uk org.uk gov.uk ac.uk com.au net.au org.au co.nz org.nz co.ug com.ug go.ug co.tz or.tz co.za org.za com.ng com.gh com.in co.in'.split(' '));
 function domain(u) {const a=u.hostname.toLowerCase().replace(/^www\./,'').split('.');return a.slice(multi.has(a.slice(-2).join('.'))?-3:-2).join('.')}
+// Independence grouping is deliberately separate from transport host checks.
+export function independentPublisherKey(host) {
+ const raw=String(host||'').toLowerCase().replace(/^www\./,'');
+ let root; try { root=domain(new URL('https://'+raw)) } catch { return '' }
+ if(['rfi.fr','france24.com','francemediasmonde.com'].includes(root))return 'francemediasmonde.com';
+ if(['bbc.co.uk','bbc.com','bbci.co.uk'].includes(root))return 'bbc.com';
+ return root;
+}
+const independence=u=>independentPublisherKey(u.hostname);
+// The verified BBC-owned feed host is an explicit feed-only alias; never broaden article extraction.
+export function approvedFeedHost(rawFeed,rawHomepage) {
+ const feed=safeUrl(rawFeed),home=safeUrl(rawHomepage); if(!feed||!home)return false;
+ return domain(feed)===domain(home) || (home.hostname.replace(/^www\./,'')==='bbc.co.uk' && feed.hostname==='feeds.bbci.co.uk' && /^\/news\/world\/africa\/rss\.xml$/.test(feed.pathname));
+}
 export function filterDiscoveryLeads(rows,title,original,eventTime) {
  const wanted=terms(title),seen=new Set(),out=[], orig=safeUrl(original);
  if(wanted.length<2 || !Number.isFinite(eventTime))return out;
  for(const row of rows || []) {
   const u=safeUrl(row?.url), date=Date.parse(row?.published_at || '');
   // An undated result is only a lead; the publisher must supply the date before evidence is accepted.
-  if(!u || (Number.isFinite(date) && Math.abs(date-eventTime)>3*86400000) || (orig && domain(u)===domain(orig)) || seen.has(u.href))continue;
+  if(!u || (Number.isFinite(date) && Math.abs(date-eventTime)>3*86400000) || (orig && independence(u)===independence(orig)) || seen.has(u.href))continue;
   const headline=String(row.title || '').slice(0,350), found=new Set(terms(headline));
   const overlap=wanted.filter(t=>found.has(t)).length;
   if(overlap<2 || overlap/Math.min(wanted.length,8)<0.5)continue;
@@ -25,24 +39,31 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
 // evidence, rather than spend credits on unrelated or restricted sites.
 export function tavilySearchHosts(sources, original, originalSourceId, existing=[]) {
  const orig=safeUrl(original); if(!orig)return [];
- const covered=new Set((existing||[]).filter(s=>s.evidence_type==='authorized_article_text').map(s=>safeUrl(s.url)).filter(Boolean).map(domain));
+ const covered=new Set((existing||[]).filter(s=>s.evidence_type==='authorized_article_text').map(s=>safeUrl(s.url)).filter(Boolean).map(independence));
  const hosts=[];
+ // Once an authorized article supplies sufficient depth, RSS-only partners can
+ // provide the second corroborating publisher. They never become extraction targets.
+ const hasDeepEvidence=(existing||[]).some(s=>s.evidence_type==='authorized_article_text' && evidenceWordCount(s.text)>=275);
  for(const s of sources||[]) {
   const u=safeUrl(s.source_homepage);
-  if(!u || s.id===originalSourceId || s.source_type!=='rss' || !canExtractResearchText(s) || domain(u)===domain(orig) || covered.has(domain(u)))continue;
+  if(!u || s.id===originalSourceId || s.source_type!=='rss' || (!canExtractResearchText(s) && !(hasDeepEvidence && approvedResearchPublisher(s))) || independence(u)===independence(orig) || covered.has(independence(u)))continue;
   const host=u.hostname.toLowerCase().replace(/^www\./,'');
   if(!hosts.includes(host))hosts.push(host);
   if(hosts.length>=30)break;
  }
  return hosts;
 }
-export function tavilySearchRequest(title, excerpt, hosts) {
+export function tavilySearchRequest(title, excerpt, hosts, eventTime, now=Date.now()) {
  const headline=plainText(title).slice(0,260);
- if(terms(headline).length<2 || !Array.isArray(hosts) || hosts.length===0)return null;
+ if(terms(headline).length<2 || !Array.isArray(hosts) || hosts.length===0 || !Number.isFinite(eventTime) || eventTime>now)return null;
  // Basic search is optimized for focused queries. Use context only for short titles.
  const context=terms(headline).length<=5?plainText(excerpt).slice(0,120):'';
- return {query:[headline,context].filter(Boolean).join(' '),search_depth:'basic',topic:'general',max_results:12,
-  include_domains:hosts,include_published_date:true,include_answer:false,include_raw_content:false,include_images:false,auto_parameters:false};
+ // Date-aware search avoids spending the entire result budget on unrelated older articles.
+ const day=ms=>new Date(ms).toISOString().slice(0,10);
+ const start=day(eventTime-3*86400000);
+ const end=day(Math.min(now,eventTime+3*86400000)+86400000);
+ return {query:[headline,context].filter(Boolean).join(' '),search_depth:'basic',topic:'news',max_results:12,
+  start_date:start,end_date:end,include_domains:hosts,include_published_date:true,include_answer:false,include_raw_content:false,include_images:false,auto_parameters:false};
 }
 // Only title, direct URL, provider date and provider identity survive discovery.
 // A provider summary is never stored or used to satisfy the evidence gate.
@@ -54,7 +75,7 @@ export function tavilyPublisherLeads(results, hosts, title, original, eventTime)
   const selected=filterDiscoveryLeads([{provider:'tavily',title:r.title,url:u.href,published_at:r.published_date}],title,original,eventTime);
   if(!selected.length)continue;
   seen.add(u.href);
-  const publisher=domain(u);
+  const publisher=independence(u);
   if(!grouped.has(publisher))grouped.set(publisher,[]);
   if(grouped.get(publisher).length<2)grouped.get(publisher).push(selected[0]);
  }
@@ -76,7 +97,7 @@ export function rankResearchEvidence(sources, original) {
  const candidates=[];
  for(const s of sources) {
   const u=safeUrl(s?.url), text=plainText(s?.text);
-  if(!u || !sourceResearchUrlAllowed(u.href) || (requiresArticleLicense(u.href) && s?.evidence_type!=='authorized_article_text') || domain(u)===domain(orig) || !['approved_rss_excerpt','authorized_article_text'].includes(s?.evidence_type) || !s.source_id || evidenceWordCount(text)<25)continue;
+  if(!u || !sourceResearchUrlAllowed(u.href) || (requiresArticleLicense(u.href) && s?.evidence_type!=='authorized_article_text') || independence(u)===independence(orig) || !['approved_rss_excerpt','authorized_article_text'].includes(s?.evidence_type) || !s.source_id || evidenceWordCount(text)<25)continue;
   candidates.push({...s,text});
  }
  // Retain the richest eligible text first; authorized article type breaks ties.
@@ -86,9 +107,9 @@ export function selectResearchEvidence(sources, original) {
  const domains=new Set(),urls=new Set(),texts=[], selected=[];
  for(const s of rankResearchEvidence(sources,original)) {
   const u=safeUrl(s.url),text=s.text;
-  if(!u || domains.has(domain(u)) || urls.has(u.href))continue;
+  if(!u || domains.has(independence(u)) || urls.has(u.href))continue;
   const a=new Set(terms(text)); if(texts.some(b=>{let overlap=0;for(const x of a)if(b.has(x))overlap++;return a.size>=8&&b.size>=8&&overlap/Math.min(a.size,b.size)>=0.82}))continue;
-  domains.add(domain(u));urls.add(u.href);texts.push(a);selected.push({...s,text});
+  domains.add(independence(u));urls.add(u.href);texts.push(a);selected.push({...s,text});
  }
  return selected;
 }
@@ -101,10 +122,10 @@ export function rssEvidenceReady(sources, original) {
 export function authorizedDiscoveryTargets(leads, sources, original) {
  const orig=safeUrl(original), seen=new Set(), result=[];
  for(const lead of leads || []) {
-  const u=safeUrl(lead.url); if(!u || !orig || !sourceResearchUrlAllowed(u.href) || domain(u)===domain(orig) || u.hostname==='news.google.com')continue;
+  const u=safeUrl(lead.url); if(!u || !orig || !sourceResearchUrlAllowed(u.href) || independence(u)===independence(orig) || u.hostname==='news.google.com')continue;
   const source=(sources || []).find(s=>{const h=safeUrl(s.source_homepage);return s.enabled===true && s.usage_permission==='approved' && h && h.hostname.replace(/^www\./,'')===u.hostname.replace(/^www\./,'') && s.source_type==='rss' && canExtractResearchText(s);});
-  if(!source || seen.has(domain(u)))continue;
-  seen.add(domain(u));result.push({lead,source,url:u.href});if(result.length>=4)break;
+  if(!source || seen.has(independence(u)))continue;
+  seen.add(independence(u));result.push({lead,source,url:u.href});if(result.length>=4)break;
  }
  return result;
 }

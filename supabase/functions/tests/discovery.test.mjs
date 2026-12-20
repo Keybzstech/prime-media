@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
-import {filterDiscoveryLeads,sourceResearchUrlAllowed,requiresArticleLicense} from '../_shared/freeResearch.mjs'
+import {filterDiscoveryLeads,sourceResearchUrlAllowed,requiresArticleLicense,approvedFeedHost} from '../_shared/freeResearch.mjs'
 import {approvedResearchPublisher,canExtractResearchText,evidenceWordCount,assessPublisherEvidence} from '../_shared/researchEligibility.mjs'
 const src=readFileSync(new URL('../news-article-research/index.ts',import.meta.url),'utf8')
 const raw=src.slice(src.indexOf('async function discoveryEvidence('),src.indexOf('// Search summaries are attributed leads'))
@@ -19,7 +19,7 @@ const permittedUrl=s=>{try{const u=new URL(s);return u.protocol==='https:'?u:nul
 const hostKey=u=>u.hostname.replace(/^www\./,'')
 const publisherKey=h=>h.split('.').slice(-2).join('.')
 function build({registry=[source],fetchCleanArticle=async()=>goodPage,fetchApprovedFeed=async()=>{throw new Error('feed outage')},parseFeed=()=>[]}={}){
- const deps={permittedUrl,hostKey,publisherKey,sourceResearchUrlAllowed,requiresArticleLicense,approvedResearchPublisher,canExtractResearchText,evidenceWordCount,words,relevance,nearDuplicateEvidence:()=>false,fetchCleanArticle,fetchApprovedFeed,parseFeed,readLimited:async()=>'',textOf:String}
+ const deps={permittedUrl,hostKey,publisherKey,approvedFeedHost,sourceResearchUrlAllowed,requiresArticleLicense,approvedResearchPublisher,canExtractResearchText,evidenceWordCount,words,relevance,nearDuplicateEvidence:()=>false,fetchCleanArticle,fetchApprovedFeed,parseFeed,readLimited:async()=>'',textOf:String}
  const run=new Function(...Object.keys(deps),fn+';return discoveryEvidence')(...Object.values(deps))
  const q={select(){return this},eq(){return this},neq(){return this},order(){return this},limit(){return Promise.resolve({data:registry,error:null})}}
  return (leads=[lead])=>run({from:()=>q},item,leads,[])

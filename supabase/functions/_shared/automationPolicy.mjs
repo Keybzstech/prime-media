@@ -12,7 +12,9 @@ export function isEligibleForAutomatedPreparation(settings) {
 // The publishing mode determines who authorises publication, never whether
 // generated text is considered verified.
 export function chooseAutomatedDraftAction(mode, item) {
-  if (!['automatic', 'manual'].includes(mode)) return null
+  // Automatic stories must first pass independent research; private one-source drafts
+  // are an explicitly manual-mode convenience, never an automatic publishing lane.
+  if (mode !== 'manual') return null
 
   const approvedFullText = item?.full_text_permission === 'approved'
   const fullText = typeof item?.source_full_text === 'string' ? item.source_full_text.trim() : ''
@@ -63,7 +65,10 @@ function previewHost(value) {
 function publisherDomain(host) {
   const labels = host.split('.')
   const multi = new Set(['co.ke','or.ke','go.ke','co.uk','org.uk','gov.uk','com.au','co.za','co.ug','co.tz','com.ng','co.in','com.gh','org.au','co.nz'])
-  return labels.slice(multi.has(labels.slice(-2).join('.')) ? -3 : -2).join('.')
+  const root=labels.slice(multi.has(labels.slice(-2).join('.')) ? -3 : -2).join('.')
+  if(['rfi.fr','france24.com','francemediasmonde.com'].includes(root))return 'francemediasmonde.com'
+  if(['bbc.co.uk','bbc.com','bbci.co.uk'].includes(root))return 'bbc.com'
+  return root
 }
 export function authorizedResearchSource(source) {
   const reference = String(source?.rights_reference || '').trim()
@@ -76,7 +81,7 @@ function previewPublisher(source, url) {
   const host = previewHost(url)
   return host && host === previewHost(source.source_homepage) ? publisherDomain(host) : ''
 }
-export function rankResearchQueueCandidates(candidates, history, sources) {
+export function rankResearchQueueCandidates(candidates, history, sources, options = {}) {
   const registry = new Map((sources || []).map(source => [source.id, source]))
   const previews = (history || []).map(row => {
     const source = registry.get(row.source_id)
@@ -101,20 +106,26 @@ export function rankResearchQueueCandidates(candidates, history, sources) {
         let overlap = 0
         for (const term of terms) if (entry.titleTerms.has(term)) overlap++
         if (overlap<2 || overlap/terms.size<0.5) continue
-        const weight = entry.authorized ? 2 : 1
-        matches.set(entry.domain, Math.max(matches.get(entry.domain)||0,weight))
+        const previous=matches.get(entry.domain);
+        const candidate={authorized:entry.authorized,words:entry.words,weight:entry.authorized?2:1};
+        if(!previous || candidate.weight>previous.weight || (candidate.weight===previous.weight && candidate.words>previous.words)) matches.set(entry.domain,candidate)
       }
     }
     // Distinct plausible publishers outrank sole-source prospects. A primary
     // extraction authorization is only a tie-break; it adds no evidence.
-    return { item, index, domains: matches.size, weight: [...matches.values()].reduce((a,b)=>a+b,0), authorized: authorizedResearchSource(source) }
-  }).sort((a,b)=>Math.min(b.domains,3)-Math.min(a.domains,3) || Math.min(b.weight,6)-Math.min(a.weight,6) ||
-    Number(b.authorized)-Number(a.authorized) || a.index-b.index).map(x=>x.item)
+    const values=[...matches.values()];
+    const weight=values.reduce((sum,row)=>sum+row.weight,0);
+    const evidenceWords=values.reduce((sum,row)=>sum+row.words,0);
+    const possibleReady=matches.size>=2 && (values.some(row=>row.authorized) || evidenceWords>=300);
+    return { item,index,domains:matches.size,weight,evidenceWords,possibleReady,authorized:authorizedResearchSource(source) }
+  }).sort((a,b)=>(options.automatic ? Number(b.possibleReady)-Number(a.possibleReady) : 0) ||
+    Math.min(b.domains,3)-Math.min(a.domains,3) || Math.min(b.weight,6)-Math.min(a.weight,6) ||
+    (options.automatic ? Math.min(b.evidenceWords,300)-Math.min(a.evidenceWords,300) : Number(b.authorized)-Number(a.authorized)) || a.index-b.index).map(x=>x.item)
 }
 // Old, uncorroborated reports remain visible, but no longer crowd out new
 // stories by repeatedly retrying each day. No permanent hold or deletion.
 export function researchHoldRetryMinutes(item, now = Date.now()) {
   const event = Date.parse(item?.source_published_at || item?.fetched_at || '')
-  if (!Number.isFinite(event) || now-event < 7*86400000) return 1440
+  if (!Number.isFinite(event) || now-event < 7*86400000) return 60
   return now-event >= 21*86400000 ? 10080 : 4320
 }

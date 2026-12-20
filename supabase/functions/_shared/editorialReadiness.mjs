@@ -45,7 +45,7 @@ export function assessEditorialReadiness(work, sourceUrl) {
 
   const body = plainEditorialText(work?.body)
   const wordCount = body.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu)?.length || 0
-  if (wordCount < 300) addIssue('body', 'Article must contain at least 300 words of visible text.', wordCount)
+  if (wordCount < 100) addIssue('body', 'Article must contain at least 100 words of visible text.', wordCount)
   const summary = plainEditorialText(work?.summary)
   if (body && summary && body.toLowerCase() === summary.toLowerCase()) addIssue('body', 'Article body must contain substantive reporting beyond its summary.')
   if (/\b(?:lorem ipsum|\[insert (?:details|text|quote|source)\]|\[citation needed\]|\[placeholder\])\b/i.test(body) || /\[(?:insert (?:details|text|quote|source)|citation needed|placeholder)\]/i.test(body)) addIssue('body', 'Remove unfinished placeholder text before publication.')
