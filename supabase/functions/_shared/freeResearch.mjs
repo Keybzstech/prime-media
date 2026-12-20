@@ -11,11 +11,12 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
  if(wanted.length<2 || !Number.isFinite(eventTime))return out;
  for(const row of rows || []) {
   const u=safeUrl(row?.url), date=Date.parse(row?.published_at || '');
-  if(!u || !Number.isFinite(date) || Math.abs(date-eventTime)>3*86400000 || (orig && domain(u)===domain(orig)) || seen.has(u.href))continue;
+  // An undated result is only a lead; the publisher must supply the date before evidence is accepted.
+  if(!u || (Number.isFinite(date) && Math.abs(date-eventTime)>3*86400000) || (orig && domain(u)===domain(orig)) || seen.has(u.href))continue;
   const headline=String(row.title || '').slice(0,350), found=new Set(terms(headline));
   const overlap=wanted.filter(t=>found.has(t)).length;
   if(overlap<2 || overlap/Math.min(wanted.length,8)<0.5)continue;
-  seen.add(u.href);out.push({provider:String(row.provider || '').slice(0,40),title:headline,url:u.href,published_at:new Date(date).toISOString(),kind:'discovery_only'});
+  seen.add(u.href);out.push({provider:String(row.provider || '').slice(0,40),title:headline,url:u.href,published_at:Number.isFinite(date)?new Date(date).toISOString():'',kind:'discovery_only'});
   if(out.length>=12)break;
  }
  return out;
@@ -117,4 +118,5 @@ export function structuredPublicationDate(scripts, pageUrl) {
  }
  dates.sort((a,b)=>a.priority-b.priority);return dates[0]?.date || '';
 }
+
 

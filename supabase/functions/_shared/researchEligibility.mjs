@@ -64,3 +64,4 @@ export function assessPublisherEvidence(sources, publishers, originalSourceId, p
   return {accepted, rejected, domains: [...domains], words, ready: accepted.length >= 2 && domains.size >= 2 && words >= 300}
 }
 
+

@@ -104,6 +104,18 @@ function feedLink(item: Row): string {
   }
   return ''
 }
+function directPublisherLink(raw: string): string {
+  const parsed = permittedUrl(raw)
+  if (!parsed) return ''
+  const host = hostKey(parsed)
+  if (host === 'bing.com' || host.endsWith('.bing.com')) {
+    for (const key of ['url','u','target']) {
+      const target = permittedUrl(parsed.searchParams.get(key) || '')
+      if (target) return target.toString()
+    }
+  }
+  return parsed.toString()
+}
 function parseFeed(xml: string): FeedStory[] {
   const parsed = new XMLParser({ ignoreAttributes: false, trimValues: true, processEntities: false }).parse(xml) as Row
   const rss = parsed?.rss as Row | undefined
@@ -219,6 +231,46 @@ async function fetchCleanArticle(url: URL, source: NewsSource | Row) {
   return cleanArticle(page.html,page.url)
 }
 
+function approvedPublisherFeedRedirect(current: string, location: string, homepage: URL): URL | null {
+  try {
+    const base = new URL(current)
+    const next = new URL(location, base)
+    if (next.protocol !== 'https:' || next.username || next.password || next.port) return null
+    if (publisherKey(hostKey(next)) !== publisherKey(hostKey(homepage))) return null
+    next.hash = ''
+    return next
+  } catch {
+    return null
+  }
+}
+
+async function fetchApprovedFeed(feedUrl: URL, homepage: URL): Promise<Response> {
+  let target = feedUrl
+  for (let hop = 0; hop <= 2; hop++) {
+    if (publisherKey(hostKey(target)) !== publisherKey(hostKey(homepage)) || !permittedUrl(target.href) || !await publiclyResolved(target.hostname)) {
+      throw new Error('Feed redirect destination is not an approved public publisher host')
+    }
+    const response = await fetch(target.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+      headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' }
+    })
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('Location')
+      await response.body?.cancel().catch(() => {})
+      const next = location ? approvedPublisherFeedRedirect(target.href, location, homepage) : null
+      if (!next || publisherKey(hostKey(next)) !== publisherKey(hostKey(homepage)) || hop === 2) {
+        throw new Error('Publisher feed redirect rejected (cross-publisher or redirect limit)')
+      }
+      target = next
+      continue
+    }
+    return response
+  }
+  throw new Error('Publisher feed redirect limit reached')
+}
+
 async function independentResearch(db: ReturnType<typeof createClient<any>>, item: Row, originalHost: string, limitations: string[]): Promise<ResearchSource[]> {
   const { data, error } = await db.from('newsroom_news_sources')
     .select('id,name,enabled,usage_permission,source_type,feed_url,source_homepage,notes,full_text_research_allowed,rights_reference,rights_status,research_priority')
@@ -235,7 +287,7 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
     const domain = publisherKey(hostKey(homepage))
     if (domain === publisherKey(originalHost) || !await publiclyResolved(feedUrl.hostname)) return []
     try {
-      const feedRes = await fetch(feedUrl.toString(), { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8000), headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' } })
+      const feedRes = await fetchApprovedFeed(feedUrl, homepage)
       if (!feedRes.ok || !(feedRes.headers.get('content-type') || '').toLowerCase().match(/xml|rss|atom|text\//)) return []
       const xml = await readLimited(feedRes, 700_000)
       const found: Array<{ source: NewsSource; story: FeedStory; matched: string[]; score: number; domain: string }> = []
@@ -376,22 +428,30 @@ async function freeDiscovery(item: Row, limitations: string[]) {
   google.search = new URLSearchParams({q: `${query} after:${start.toISOString().slice(0,10)} before:${new Date(end.getTime()+86400000).toISOString().slice(0,10)}`, hl:'en-KE',gl:'KE',ceid:'KE:en'}).toString()
   const gdelt = new URL('https://api.gdeltproject.org/api/v2/doc/doc')
   gdelt.search = new URLSearchParams({query,mode:'ArtList',format:'json',maxrecords:'25',startdatetime:compact(start),enddatetime:compact(end),sort:'HybridRel'}).toString()
+  const bing = new URL('https://www.bing.com/news/search')
+  bing.search = new URLSearchParams({q:query,format:'rss',qft:`interval="${Math.max(1,Math.ceil((end.getTime()-start.getTime())/86400000))}d"`}).toString()
   const providers = await Promise.allSettled([
     (async () => {
-      const res = await fetch(google, {redirect:'error',signal:AbortSignal.timeout(7000)})
+      const res = await fetch(google, {redirect:'error',signal:AbortSignal.timeout(12000),headers:{Accept:'application/rss+xml,application/xml,text/xml'}})
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       return parseFeed(await readLimited(res, 400000)).map(x => ({provider:'google_news_rss',title:x.title,url:x.url,published_at:x.published_at}))
     })(),
     (async () => {
-      const res = await fetch(gdelt, {redirect:'error',signal:AbortSignal.timeout(7000)})
+      const res = await fetch(gdelt, {redirect:'error',signal:AbortSignal.timeout(10000),headers:{Accept:'application/json'}})
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const json = JSON.parse(await readLimited(res, 400000))
       return (Array.isArray(json.articles) ? json.articles : []).slice(0,25).map((x: Row) => ({provider:'gdelt',title:textOf(x.title,350),url:String(x.url || ''),published_at: typeof x.seendate === 'string' && /^\d{8}T\d{6}Z$/.test(x.seendate) ? x.seendate.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, '$1-$2-$3T$4:$5:$6Z') : ''}))
+    })(),
+    (async () => {
+      const res = await fetch(bing, {redirect:'error',signal:AbortSignal.timeout(12000),headers:{Accept:'application/rss+xml,application/xml,text/xml'}})
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return parseFeed(await readLimited(res, 400000)).map(x => ({provider:'bing_news_rss',title:x.title,url:directPublisherLink(x.url),published_at:x.published_at})).filter(x => Boolean(x.url))
     })()
   ])
+  const providerNames = ['Google News RSS','GDELT','Bing News RSS']
   const raw = providers.flatMap((p,i) => {
     if(p.status === 'fulfilled') return p.value
-    limitations.push(`Free discovery ${i === 0 ? 'Google News RSS' : 'GDELT'} unavailable (${p.reason instanceof Error ? p.reason.name + ': ' + p.reason.message.slice(0,120) : 'request failed'}).`)
+    limitations.push(`Free discovery ${providerNames[i]} unavailable (${p.reason instanceof Error ? p.reason.name + ': ' + p.reason.message.slice(0,120) : 'request failed'}).`)
     return []
   })
   const leads = filterDiscoveryLeads(raw, String(item.title || ''), String(item.original_url || ''), eventTime)
@@ -401,25 +461,78 @@ async function freeDiscovery(item: Row, limitations: string[]) {
 // Retrieve direct discovery links only from explicitly authorized source records.
 async function discoveryEvidence(db: ReturnType<typeof createClient<any>>, item: Row, leads: ReturnType<typeof filterDiscoveryLeads>, limitations: string[]): Promise<ResearchSource[]> {
   if (!leads.length) return []
-  const {data,error}=await db.from('newsroom_news_sources').select('id,name,enabled,usage_permission,source_type,source_homepage,notes,full_text_research_allowed,rights_reference,rights_status,research_priority').eq('enabled',true).eq('usage_permission','approved').limit(200)
+  const {data,error}=await db.from('newsroom_news_sources').select('id,name,enabled,usage_permission,source_type,feed_url,source_homepage,notes,full_text_research_allowed,rights_reference,rights_status,research_priority').eq('enabled',true).eq('usage_permission','approved').neq('rights_status','revoked').order('research_priority',{ascending:true}).order('id').limit(200)
   if(error) { limitations.push('Discovery source registry lookup failed.'); return [] }
-  const targets=authorizedDiscoveryTargets(leads,data || [],String(item.original_url))
-  limitations.push(`Discovery evidence: ${targets.length} direct links matched documented extraction authorization; aggregator links remain metadata only.`)
   const titleTerms=words(String(item.title || ''))
-  const results=await Promise.all(targets.map(async ({lead,source,url})=>{
-    try {
-      const pageUrl=permittedUrl(url)
-      if(!pageUrl || !canExtractResearchText(source) || !sourceResearchUrlAllowed(pageUrl.href))return null
-      const page=await fetchCleanArticle(pageUrl,source)
-      const fit=relevance(page.title,'',titleTerms)
-      const published=Date.parse(page.published_at), event=Date.parse(String(item.source_published_at || ''))
-      if(!Number.isFinite(published) || !Number.isFinite(event) || Math.abs(published-event)>3*86400000)return null
-      if(page.words<95 || page.cleaned.length<500 || fit.matched.length<2 || fit.score<0.5 || nearDuplicateEvidence(page.cleaned,String(item.source_excerpt||'')))return null
-      return {source_id:source.id,publisher:source.name,domain:publisherKey(hostKey(pageUrl)),title:page.title,url:pageUrl.toString(),published_at:new Date(published).toISOString(),author:page.author || undefined,evidence_type:'authorized_article_text' as const,text:page.cleaned,matching_terms:fit.matched,capture_status:page.capture_status,paragraph_count:page.paragraph_count,captured_paragraphs:page.captured_paragraphs}
-    }catch {return null}
+  const event=Date.parse(String(item.source_published_at || ''))
+  const original=permittedUrl(item.original_url)
+  if(!original || !Number.isFinite(event)) return []
+  const inWindow=(date: number)=>Number.isFinite(date) && Math.abs(date-event)<=3*86400000 && date<=Date.now()
+  const sourceByHost=(data || []).filter((source: NewsSource)=>source.source_type==='rss' && approvedResearchPublisher(source) && source.source_homepage)
+  const groups=new Map<string,{source:NewsSource,homepage:URL,urls:URL[]}>()
+  for(const lead of leads) {
+    const pageUrl=permittedUrl(lead.url)
+    if(!pageUrl || !sourceResearchUrlAllowed(pageUrl.href)) continue
+    const domain=publisherKey(hostKey(pageUrl))
+    if(domain===publisherKey(hostKey(original))) continue
+    // Exact registered host, not merely the parent domain; prefer authorized records.
+    const source=sourceByHost.filter((candidate: NewsSource)=>{
+      const homepage=permittedUrl(candidate.source_homepage)
+      return candidate.id!==item.source_id && homepage && hostKey(homepage)===hostKey(pageUrl)
+    }).sort((a:NewsSource,b:NewsSource)=>Number(canExtractResearchText(b))-Number(canExtractResearchText(a)))[0]
+    if(!source) continue
+    const homepage=permittedUrl(source.source_homepage)!
+    const key=source.id
+    if(!groups.has(key)) {
+      if(groups.size>=6) continue
+      groups.set(key,{source,homepage,urls:[]})
+    }
+    const group=groups.get(key)!
+    if(group.urls.length<2 && !group.urls.some(url=>url.href===pageUrl.href)) group.urls.push(pageUrl)
+  }
+  const results=await Promise.all([...groups.values()].map(async ({source,homepage,urls})=>{
+    const domain=publisherKey(hostKey(homepage))
+    // Direct and feed requests are independent; a failed feed cannot discard a valid article.
+    const direct=async(pageUrl:URL):Promise<ResearchSource|null>=>{
+      if(!canExtractResearchText(source)) return null
+      try {
+        const page=await fetchCleanArticle(pageUrl,source)
+        const published=Date.parse(page.published_at)
+        const fit=relevance(page.title,'',titleTerms)
+        if(!inWindow(published) || fit.matched.length<2 || fit.score<0.5 || page.words<95 || page.cleaned.length<500 || nearDuplicateEvidence(page.cleaned,String(item.source_excerpt||''))) return null
+        return {source_id:source.id,publisher:source.name,domain,title:page.title,url:pageUrl.href,published_at:new Date(published).toISOString(),author:page.author || undefined,evidence_type:'authorized_article_text',text:page.cleaned,matching_terms:fit.matched,capture_status:page.capture_status,paragraph_count:page.paragraph_count,captured_paragraphs:page.captured_paragraphs}
+      } catch(err) {
+        limitations.push(`Discovery article unavailable for ${source.name}: ${err instanceof Error ? err.message.slice(0,140) : 'request failed'}.`)
+        return null
+      }
+    }
+    const feed=async():Promise<ResearchSource[]>=>{
+      const feedUrl=permittedUrl(source.feed_url)
+      if(!feedUrl || publisherKey(hostKey(feedUrl))!==domain) return []
+      try {
+        const response=await fetchApprovedFeed(feedUrl,homepage)
+        if(!response.ok || !(response.headers.get('content-type') || '').toLowerCase().match(/xml|rss|atom|text\//)) throw new Error(`HTTP ${response.status} or non-feed response`)
+        const stories=parseFeed(await readLimited(response,500000))
+        const candidates:ResearchSource[]=[]
+        for(const story of stories) {
+          const storyUrl=permittedUrl(story.url)
+          if(!storyUrl || hostKey(storyUrl)!==hostKey(homepage) || !sourceResearchUrlAllowed(storyUrl.href) || requiresArticleLicense(storyUrl.href)) continue
+          const excerpt=textOf(story.excerpt,1800)
+          const fit=relevance(story.title,'',titleTerms)
+          if(!inWindow(Date.parse(story.published_at)) || evidenceWordCount(excerpt)<25 || fit.matched.length<2 || fit.score<0.5 || nearDuplicateEvidence(excerpt,String(item.source_excerpt||''))) continue
+          candidates.push({source_id:source.id,publisher:source.name,domain,title:story.title,url:storyUrl.href,published_at:story.published_at,evidence_type:'approved_rss_excerpt',text:excerpt,matching_terms:fit.matched})
+        }
+        return candidates.sort((a,b)=>evidenceWordCount(b.text)-evidenceWordCount(a.text)).slice(0,2)
+      } catch(err) {
+        limitations.push(`Discovery RSS unavailable for ${source.name}: ${err instanceof Error ? err.message.slice(0,140) : 'request failed'}.`)
+        return []
+      }
+    }
+    const [articles,excerpts]=await Promise.all([Promise.all(urls.map(direct)),feed()])
+    return [...articles.filter((article):article is ResearchSource=>article!==null),...excerpts]
   }))
-  const accepted=results.filter((x): x is NonNullable<typeof x> => x!==null)
-  limitations.push(`Discovery evidence: ${accepted.length} authorized article reference(s) retrieved; editorial verification still required.`)
+  const accepted=results.flat()
+  limitations.push(`Discovery evidence: ${accepted.length} publisher-owned RSS excerpt/article reference(s) retrieved across ${groups.size} registered source(s); search-provider snippets remain metadata only.`)
   return accepted
 }
 // Search summaries are attributed leads, not verified facts or permission to reuse full text.
@@ -539,7 +652,7 @@ Deno.serve(async req => {
       : { data: null, error: null }
     if (sourceError) throw sourceError
     if (!source || !approvedResearchPublisher(source)) return reply(origin, 403, { error: 'Source must remain approved and enabled' })
-    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'23-authorized-full-article-capture-publisher-layout',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
+    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'24-independent-discovery-recovery',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
     const approvedPrimary = Boolean(source?.enabled && source.usage_permission === 'approved' && canExtractResearchText(source))
     const homepage = permittedUrl(source?.source_homepage)
     if (approvedPrimary && homepage && hostKey(original) === hostKey(homepage)) {
@@ -582,7 +695,7 @@ Deno.serve(async req => {
     if (payload.allow_paid_research === true && payload.free_only !== true && (!scheduled || Deno.env.get('PRIME_MEDIA_SCHEDULED_WEB_RESEARCH') === 'true') && !rssEvidenceReady(independent, original.toString())) {
       web = await tavilyResearch(item, hostKey(original), independent, limitations)
       webCount = web.length
-      // Search summaries remain discovery leads. Only dated, direct, authorized links may be extracted.
+      // Search summaries remain discovery leads. Undated leads require a dated publisher page.
       const datedLeads = filterDiscoveryLeads(web.map(x => ({...x, provider: 'tavily'})), String(item.title || ''), original.toString(), Date.parse(String(item.source_published_at || '')))
       discoveryLeads = [...discoveryLeads, ...datedLeads].slice(0,12)
       independent = [...independent, ...await discoveryEvidence(db, item, datedLeads, limitations)]
@@ -630,7 +743,7 @@ Deno.serve(async req => {
       publisher_domains: publisherDomains,
       mode: primary ? 'authorized_original_article' : webCount ? 'tavily_web_research' : independent.length ? 'independent_rss_research' : 'insufficient_research',
       web_match_count: webCount,
-      function_version: '23-authorized-full-article-capture-publisher-layout',
+      function_version: '24-independent-discovery-recovery',
       cleaned: pack,
       research_pack: pack,
       words: totalWords,
@@ -650,4 +763,5 @@ Deno.serve(async req => {
     return reply(origin, 422, { ok: false, error: message })
   }
 })
+
 
