@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 function allowedOrigins(): string[] {
-  const local = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
+  const local = ['https://prime-media-c8eefc.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
   const configured = [
     ...(Deno.env.get('NEWSROOM_PUBLIC_ORIGIN') || '').split(','),
     ...(Deno.env.get('NEWSROOM_ADMIN_ORIGIN') || '').split(',')
@@ -57,7 +57,7 @@ Deno.serve(async request => {
     const db = createClient(root, service, { auth: { persistSession: false, autoRefreshToken: false } })
     const { data: sources, error: sourceError } = await db
       .from('newsroom_news_sources')
-      .select('id,name')
+      .select('id,name,source_homepage')
       .eq('public_wire_enabled', true)
       .eq('enabled', true)
       .eq('usage_permission', 'approved')
@@ -69,12 +69,16 @@ Deno.serve(async request => {
     const sourceRows = sources || []
     if (!sourceRows.length) return reply(origin, 200, { items: [], refreshed_at: new Date().toISOString() })
 
-    const sourceNames = new Map(sourceRows.map(source => [source.id, source.name]))
+    const sourceNames = new Map(sourceRows.map(source => [source.id, source]))
+    const now = Date.now()
+    const oldest = new Date(now - 72 * 60 * 60 * 1000).toISOString()
     const { data: queue, error: queueError } = await db
       .from('newsroom_ingestion_queue')
       .select('source_id,title,original_url,source_published_at,fetched_at,review_status')
       .in('source_id', sourceRows.map(source => source.id))
       .neq('review_status', 'rejected')
+      .gte('source_published_at', oldest)
+      .lte('source_published_at', new Date(now).toISOString())
       .order('source_published_at', { ascending: false, nullsFirst: false })
       .order('fetched_at', { ascending: false })
       .limit(40)
@@ -85,8 +89,13 @@ Deno.serve(async request => {
     for (const row of queue || []) {
       const title = typeof row.title === 'string' ? row.title.replace(/\s+/g, ' ').trim().slice(0, 240) : ''
       const url = safePublicHttps(row.original_url)
-      const source = String(sourceNames.get(row.source_id) || '').trim().slice(0, 120)
-      if (!title || !url || !source || seen.has(url)) continue
+      const registry = sourceNames.get(row.source_id)
+      const source = String(registry?.name || '').trim().slice(0, 120)
+      const homepage = safePublicHttps(registry?.source_homepage)
+      if (!title || !url || !source || !homepage || seen.has(url)) continue
+      if (new URL(url).hostname.replace(/^www\./, '') !== new URL(homepage).hostname.replace(/^www\./, '')) continue
+      const published = Date.parse(String(row.source_published_at || ''))
+      if (!Number.isFinite(published) || published > now || published < Date.parse(oldest)) continue
       seen.add(url)
       items.push({
         title,
@@ -104,3 +113,4 @@ Deno.serve(async request => {
     return reply(origin, 502, { error: 'Live headlines are temporarily unavailable.' })
   }
 })
+

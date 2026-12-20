@@ -3,7 +3,7 @@
 // It never verifies its own output or publishes directly. In manual approval mode, pending human editorial approval remains the publication gate.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation, scheduledResearchPayload, selectResearchBatch, authorizedResearchSource, rankResearchQueueCandidates, researchHoldRetryMinutes } from '../_shared/automationPolicy.mjs'
+import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation, scheduledResearchPayload, planResearchLanes, authorizedResearchSource, rankResearchQueueCandidates, researchHoldRetryMinutes } from '../_shared/automationPolicy.mjs'
 import { calculateAutomationRunStatus } from '../_shared/automationRunStatus.mjs'
 import { processTrustedPublicationBatch } from '../_shared/publicationHandoff.mjs'
 import { processManualVerificationDrafts } from '../_shared/manualVerificationDraft.mjs'
@@ -1167,7 +1167,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
 
     // Research one fresh and one older due brief per free-only run, concurrently.
-    // When optional paid web research is explicitly enabled, retain the one-item cap.
+    // Paid mode keeps a one-request cap, with a second distinct free-only job.
     // Never interpret research candidates as independently verified facts.
     if (!configFailure) {
       try {
@@ -1214,7 +1214,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             const end = new Date(Math.max(...dates)+3*86400000).toISOString()
             const {data,error} = await db.from('newsroom_ingestion_queue')
               .select('id,source_id,title,original_url,source_published_at,source_excerpt')
-              .in('source_id',researchSourceIds).gte('source_published_at',start).lte('source_published_at',end)
+              .in('source_id',researchSourceIds).neq('review_status','rejected').gte('source_published_at',start).lte('source_published_at',end)
               .order('source_published_at',{ascending:false}).limit(1000)
             // Prefilter failure is not a research failure; retain FIFO fallback.
             return error ? [] : data || []
@@ -1227,16 +1227,17 @@ Deno.serve(async (request: Request): Promise<Response> => {
           // Backlog lane is separately ranked; it cannot starve behind the fresh lane.
           const backlog = rankResearchQueueCandidates(oldest.data||[],oldPreview,researchSources||[],options)
           const paidRanked = scheduledWebResearchEnabled ? rankResearchQueueCandidates([...fresh,...backlog],[...freshPreview,...oldPreview,...authorizedPreview],researchSources||[],options) : []
-          const candidates = scheduledWebResearchEnabled ? selectResearchBatch(paidRanked,[],true) : selectResearchBatch(fresh.slice(0,1),[...backlog,...fresh.slice(1)],false)
+          const lanes = scheduledWebResearchEnabled ? planResearchLanes(paidRanked, [], true) : planResearchLanes(fresh.slice(0,1),[...backlog,...fresh.slice(1)],false)
+          const candidates = lanes.map(lane=>lane.candidate)
           report.research_shortlisted = new Set([...(newest.data||[]),...(oldest.data||[]),...(authorized.data||[])].map(x=>x.id)).size
           report.research_preview_rows = new Set([...freshPreview,...oldPreview,...authorizedPreview].map(x=>x.id)).size
           report.research_authorized_selected = candidates.filter(x=>authIds.includes(x.source_id)).length
-          const outcomes = await Promise.allSettled(candidates.map(async (candidate) => {
+          const outcomes = await Promise.allSettled(lanes.map(async ({candidate,paid}) => {
           report.research_attempted++
           const response = await fetch(`${url.replace(/\/$/, '')}/functions/v1/news-article-research`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json', 'x-newsroom-cron-secret': expected },
-            body: JSON.stringify(scheduledResearchPayload(candidate.id, scheduledWebResearchEnabled)),
+            body: JSON.stringify(scheduledResearchPayload(candidate.id, paid)),
             signal: AbortSignal.timeout(60000)
           }).catch(() => new Response('{}', { status: 504 }))
           const result = await response.json().catch(() => ({}))

@@ -49,6 +49,13 @@ export function selectResearchBatch(newest, oldest, paidEnabled) {
 }
 
 
+// One paid request maximum, with a second distinct RSS/free-only job.
+// Preserve the existing two-task concurrency budget and URL deduplication.
+export function planResearchLanes(ranked, backlog, paidEnabled) {
+  const candidates = selectResearchBatch(ranked, backlog, false)
+  return candidates.map((candidate,index)=>({candidate,paid:paidEnabled===true && index===0}))
+}
+
 // Scheduling hints, never evidence or publication authorization. Restrict
 // previews to metadata from the currently approved source registry.
 const RESEARCH_STOP = new Set('the a an and for from with into over after before says said about news this that these those has have had will was were are is be been of in on at to as by it its his her their our your amid latest today kenya kenyans'.split(' '))

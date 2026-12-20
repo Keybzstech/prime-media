@@ -40,7 +40,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 function allowedOrigins(): string[] {
   const local = [
     'https://the-prime-media.netlify.app',
-    'http://localhost:5173',
+    'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:5199',
     'http://127.0.0.1:5199'
@@ -557,3 +557,4 @@ Deno.serve(async (request: Request): Promise<Response> => {
     })
   }
 })
+

@@ -135,8 +135,9 @@ export function authorizedDiscoveryTargets(leads, sources, original) {
 export function isMongabayArticle(raw) {
  const u=safeUrl(raw);return Boolean(u && u.hostname.toLowerCase().replace(/^www\./,'')==='news.mongabay.com');
 }
+export function is360InfoArticle(raw) { const u=safeUrl(raw);return Boolean(u&&u.hostname.replace(/^www\./,'')==='360info.org'); }
 export function requiresArticleLicense(raw) {
- const u=safeUrl(raw);return Boolean(u && (u.hostname.toLowerCase().replace(/^www\./,'')==='scidev.net' || isMongabayArticle(raw)));
+ const u=safeUrl(raw);return Boolean(u && (u.hostname.toLowerCase().replace(/^www\./,'')==='scidev.net' || isMongabayArticle(raw) || is360InfoArticle(raw)));
 }
 export function mongabayArticleAllowed(section, byline, rightsUrl, articleText, articleClass='') {
  const rights=safeUrl(rightsUrl);
@@ -149,6 +150,7 @@ export function mongabayArticleAllowed(section, byline, rightsUrl, articleText, 
 }
 export function sourceResearchUrlAllowed(raw) {
  const u=safeUrl(raw);if(!u)return false;
+ if (is360InfoArticle(u.href)) return /^\/[a-z0-9]+(?:-[a-z0-9]+)+\/?$/i.test(u.pathname);
  if (isMongabayArticle(u.href)) return /^\/20\d{2}\/(?:0[1-9]|1[0-2])\/[a-z0-9][a-z0-9-]+\/?$/i.test(u.pathname);
  return !requiresArticleLicense(u.href) || /^\/(?:global|sub-saharan-africa)\/news\/[^/]+\/?$/i.test(u.pathname);
 }
@@ -183,3 +185,32 @@ export function structuredPublicationDate(scripts, pageUrl) {
 
 
 
+
+// Keep up to two distinct eligible links per full-text-authorized group so
+// an inaccessible/invalid first page cannot suppress a valid second page.
+// Never increase distinct publishers or grant any rights.
+export function groupResearchMatches(matches, maxPublishers=5) {
+ const groups=new Map(),seen=new Set();
+ for(const candidate of matches||[]) {
+  const url=String(candidate?.story?.url||'');
+  if(!candidate?.domain||!url||seen.has(url))continue;
+  if(!groups.has(candidate.domain)) {
+   if(groups.size>=maxPublishers)continue;
+   groups.set(candidate.domain,[]);
+  }
+  const list=groups.get(candidate.domain);
+  const cap=list.some(x=>canExtractResearchText(x.source))||canExtractResearchText(candidate.source)?2:1;
+  if(list.length>=cap)continue;
+  list.push(candidate);seen.add(url);
+ }
+ return [...groups.values()];
+}
+
+// 360info's explicit CC BY 4.0 article notice, canonical URL and visible
+// named author are required. The registry is private research only.
+export function info360ArticleAllowed({canonical,author,notice,license,bodyText}) {
+ const u=safeUrl(license);
+ if(!is360InfoArticle(canonical)||!String(author||'').trim()||!u||u.hostname!=='creativecommons.org'||u.pathname.replace(/\/$/,'')!=='/licenses/by/4.0')return false;
+ if(!/originally published under creative commons by 360info/i.test(plainText(notice)))return false;
+ return !/(?:all rights reserved|non[- ]commercial(?: use| purposes)? only|CC BY-NC|CC BY-ND|originally published (?:by|in|on)|republished (?:from|with permission|under)|reprinted (?:from|with permission)|sponsored content|paid partnership)/i.test(String(bodyText||''));
+}

@@ -6,7 +6,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { parseHTML } from 'npm:linkedom@0.18.12'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
-import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey } from '../_shared/freeResearch.mjs'
+import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey, groupResearchMatches, is360InfoArticle, info360ArticleAllowed } from '../_shared/freeResearch.mjs'
 
 import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount } from '../_shared/researchEligibility.mjs'
 import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT } from '../_shared/fullArticleExtraction.mjs'
@@ -23,7 +23,7 @@ type ResearchSource = {
 }
 
 function allowedOrigins(): string[] {
-  const local = ['https://the-prime-media.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
+  const local = ['https://the-prime-media.netlify.app', 'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
   const configured = (Deno.env.get('NEWSROOM_ADMIN_ORIGIN') || '').split(',').map(value => value.trim().replace(/\/$/, '')).filter(Boolean)
   return [...new Set([...local, ...configured])]
 }
@@ -177,8 +177,17 @@ function cleanArticle(html: string, pageUrl: URL) {
   const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute('href')
   if (canonical && !sameArticlePage(canonical,pageUrl.href)) throw new Error('Publisher canonical URL does not match retrieved individual article')
   const isMongabay = isMongabayArticle(pageUrl.href)
-  const isSciDev = requiresArticleLicense(pageUrl.href) && !isMongabay
+  const is360 = is360InfoArticle(pageUrl.href)
+  const isSciDev = requiresArticleLicense(pageUrl.href) && !isMongabay && !is360
   const mongabayAuthor = isMongabay ? Array.from(document.querySelectorAll('.single-article-meta .bylines a[href*="/by/"]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') : ''
+  const info360Author = is360 ? (document.querySelector('.post-meta-authors .post-authors')?.textContent || '').replace(/^\s*Authors?\s*/i,'').replace(/\s+/g,' ').trim() : ''
+  if (is360) {
+    const body = document.querySelector('article .copy.main-copy')
+    const notice = body && Array.from(body.querySelectorAll('p')).find(el=>/originally published under\s+creative commons by\s+360info/i.test(String(el.textContent||'').replace(/\s+/g,' ')))
+    const license = notice?.querySelector('a[href="https://creativecommons.org/licenses/by/4.0/"]')?.getAttribute('href')
+    if (!body || !canonical || !notice || !info360ArticleAllowed({canonical,author:info360Author,notice:notice.textContent,license,bodyText:body.textContent})) throw new Error('360info article-specific rights or original byline not established')
+    notice.remove()
+  }
   if (isMongabay) {
     const article = document.querySelector('article.post.type-post.status-publish')
     const section = document.querySelector('meta[property="article:section"]')?.getAttribute('content')
@@ -190,7 +199,7 @@ function cleanArticle(html: string, pageUrl: URL) {
   const structuredDate = structuredPublicationDate(Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(el => el.textContent || ''), pageUrl.href)
   for (const el of document.querySelectorAll('script,style,noscript,nav,footer,aside,form,iframe,svg,button,figure,figcaption,[hidden],[aria-hidden="true"],[style*="display:none"],[style*="display: none"],[style*="visibility:hidden"],[style*="visibility: hidden"],[aria-label="advertisement"],.advertisement,.ads,.related,.related-posts,.share-buttons,.newsletter,.cookie-banner,.republish-popup,.comments,.comment-list,.author-bio,.social-share,.article-footer')) el.remove()
   const title = document.querySelector('meta[property="og:title"]')?.getAttribute('content') || document.querySelector('h1')?.textContent?.trim() || ''
-  const author = mongabayAuthor || document.querySelector('meta[name="author"]')?.getAttribute('content') || (isSciDev ? Array.from(document.querySelectorAll('h4 a[href*="/author."]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') : '') || Array.from(document.querySelectorAll('article [rel="author"], .byline [rel="author"], .author-name, .post-header-credit a[rel="author"]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') || ''
+  const author = mongabayAuthor || info360Author || document.querySelector('meta[name="author"]')?.getAttribute('content') || (isSciDev ? Array.from(document.querySelectorAll('h4 a[href*="/author."]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') : '') || Array.from(document.querySelectorAll('article [rel="author"], .byline [rel="author"], .author-name, .post-header-credit a[rel="author"]')).map(el=>el.textContent?.trim()).filter(Boolean).join(', ') || ''
   if (isSciDev && !author) throw new Error('Article author required for attribution')
   const published = document.querySelector('meta[property="article:published_time"]')?.getAttribute('content') || structuredDate || document.querySelector('time[datetime]')?.getAttribute('datetime') || ''
   const image = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || ''
@@ -317,7 +326,7 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
     const pivot = new Date(eventTime).toISOString()
     const fields = 'id,source_id,title,source_excerpt,original_url,source_published_at'
     const lookup = async (ids: string[], before: boolean, limit: number) => {
-      let q = db.from('newsroom_ingestion_queue').select(fields).in('source_id',ids).neq('id',String(item.id)).gte('source_published_at',start).lte('source_published_at',end)
+      let q = db.from('newsroom_ingestion_queue').select(fields).in('source_id',ids).neq('id',String(item.id)).neq('review_status','rejected').gte('source_published_at',start).lte('source_published_at',end)
       q = before ? q.lte('source_published_at',pivot) : q.gt('source_published_at',pivot)
       return await q.order('source_published_at',{ascending:!before}).order('id').limit(limit)
     }
@@ -352,24 +361,18 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
   // A rights-authorized full article can supply far more usable evidence than a short RSS summary.
   // Prefer those candidates before filling the bounded per-publisher selection with excerpts.
   matches.sort((a, b) => evidenceCandidatePriority(b.source) - evidenceCandidatePriority(a.source) || b.score - a.score || evidenceWordCount(b.story.excerpt) - evidenceWordCount(a.story.excerpt))
-  const picked: typeof matches = []; const domains = new Set<string>()
-  let possibleSyndicationCount = 0
-  for (const candidate of matches) {
-    if (domains.has(candidate.domain)) continue
-    if (!mayExamineArticleCandidate(candidate.source, candidate.story.excerpt)) continue
-    if (nearDuplicateEvidence(candidate.story.excerpt, String(item.source_excerpt || ''))) continue
+  const eligible = matches.filter(candidate => {
+    if (!mayExamineArticleCandidate(candidate.source, candidate.story.excerpt)) return false
+    if (nearDuplicateEvidence(candidate.story.excerpt, String(item.source_excerpt || ''))) return false
     const storyDate = Date.parse(candidate.story.published_at)
-    if (Number.isFinite(eventTime) && (!Number.isFinite(storyDate) || Math.abs(storyDate - eventTime) > 3 * 86400000)) continue
+    if (!Number.isFinite(eventTime) || !Number.isFinite(storyDate) || storyDate > Date.now() || Math.abs(storyDate-eventTime)>3*86400000) return false
     const titleFit = relevance(candidate.story.title, '', titleTerms)
-    if (titleFit.matched.length < 2 || titleFit.score < 0.5) continue
-    if (picked.some(existing => nearDuplicateEvidence(candidate.story.excerpt, existing.story.excerpt))) {
-      possibleSyndicationCount++
-      continue
-    }
-    domains.add(candidate.domain); picked.push(candidate)
-    if (picked.length >= 5) break
-  }
-  if (possibleSyndicationCount) limitations.push(`${possibleSyndicationCount} near-duplicate RSS report(s) were excluded as possible syndicated coverage. Editors must still verify source independence.`)
+    return titleFit.matched.length >= 2 && titleFit.score >= 0.5
+  })
+  const groups = groupResearchMatches(eligible,5)
+  const picked = groups.flat() as typeof matches
+  // At most two links per authorized publisher; retain valid candidates for
+  // final registry/independence assessment rather than dropping alternatives early.
   const results = await Promise.all(picked.map(async match => {
     let evidenceType: ResearchSource['evidence_type'] = 'approved_rss_excerpt'
     let evidenceText = match.story.excerpt || ''
@@ -626,7 +629,7 @@ Deno.serve(async req => {
       : { data: null, error: null }
     if (sourceError) throw sourceError
     if (!source || !approvedResearchPublisher(source)) return reply(origin, 403, { error: 'Source must remain approved and enabled' })
-    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'26-dated-publisher-discovery',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
+    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'28-licensed-research-expansion',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
     const approvedPrimary = Boolean(source?.enabled && source.usage_permission === 'approved' && canExtractResearchText(source))
     const homepage = permittedUrl(source?.source_homepage)
     if (approvedPrimary && homepage && hostKey(original) === hostKey(homepage)) {
@@ -715,7 +718,7 @@ Deno.serve(async req => {
       publisher_domains: publisherDomains,
       mode: primary ? 'authorized_original_article' : webCount ? 'tavily_web_research' : independent.length ? 'independent_rss_research' : 'insufficient_research',
       web_match_count: webCount,
-      function_version: '26-dated-publisher-discovery',
+      function_version: '28-licensed-research-expansion',
       cleaned: pack,
       research_pack: pack,
       words: totalWords,
@@ -735,6 +738,7 @@ Deno.serve(async req => {
     return reply(origin, 422, { ok: false, error: message })
   }
 })
+
 
 
 

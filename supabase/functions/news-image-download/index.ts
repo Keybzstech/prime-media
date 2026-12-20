@@ -2,7 +2,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 function allowedOrigins(): string[] {
-  const local = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
+  const local = ['https://the-prime-media.netlify.app', 'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
   const configured = (Deno.env.get('NEWSROOM_ADMIN_ORIGIN') || '').split(',').map(value => value.trim().replace(/\/$/, '')).filter(Boolean)
   return [...new Set([...local, ...configured])]
 }
@@ -117,50 +117,80 @@ const VERIFIED_LICENSE_URLS: Record<string, string> = {
   'cc by-sa 4.0': 'https://creativecommons.org/licenses/by-sa/4.0/'
 }
 
-async function verifyProviderRights(provider: string, providerId: string, imageUrl: string, sourcePage: string, claimedLicence: string, claimedLicenceUrl: string): Promise<{ verified: boolean; creator: string }> {
+function normaliseVerifiedLicence(label: string, rawUrl: unknown): { label: string; url: string } {
+  const raw = String(label || '').trim().toLowerCase()
+  const match = raw.match(/^cc (by|by-sa) (1\.0|2\.0|2\.5|3\.0|4\.0)$/i)
+  const normalized = raw === 'cc0' || raw === 'cc0 1.0' ? 'CC0 1.0'
+    : raw === 'pdm' || raw === 'public domain' ? 'Public domain'
+    : match ? 'CC ' + match[1].toUpperCase() + ' ' + match[2] : ''
+  if (!normalized) return { label: '', url: '' }
+  const expected = VERIFIED_LICENSE_URLS[normalized.toLowerCase()]
+  if (!expected) return { label: normalized, url: '' }
+  if (!rawUrl && normalized === 'Public domain') return { label: normalized, url: expected }
+  try {
+    const source = new URL(String(rawUrl || ''))
+    const expectedUrl = new URL(expected)
+    if (!['http:', 'https:'].includes(source.protocol) || source.hostname.toLowerCase() !== 'creativecommons.org') return { label: normalized, url: '' }
+    const actualPath = source.pathname.replace(/\/+$/, '').toLowerCase()
+    const expectedPath = expectedUrl.pathname.replace(/\/+$/, '').toLowerCase()
+    const cc0Deed = normalized === 'CC0 1.0' && actualPath === expectedPath + '/deed.en'
+    return actualPath === expectedPath || cc0Deed ? { label: normalized, url: expected } : { label: normalized, url: '' }
+  } catch { return { label: normalized, url: '' } }
+}
+
+async function verifyProviderRights(provider: string, providerId: string, imageUrl: string, sourcePage: string, claimedLicence: string, claimedLicenceUrl: string, sourceImageUrl: string): Promise<{ verified: boolean; creator: string; thumbnailUrl: string; thumbnailWidth: number; thumbnailHeight: number }> {
   if (provider === 'wikimedia commons') {
     providerId = providerId.replace(/^commons-/, '')
-    if (!/^\d{1,16}$/.test(providerId)) return { verified: false, creator: '' }
+    if (!/^\d{1,16}$/.test(providerId)) return { verified: false, creator: '', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0 }
     const params = new URLSearchParams({
       action: 'query', pageids: providerId, prop: 'imageinfo',
-      iiprop: 'url|mime|extmetadata', format: 'json', formatversion: '2'
+      iiprop: 'url|thumburl|mime|extmetadata', iiurlwidth: '1200',
+      format: 'json', formatversion: '2'
     })
     const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, {
       redirect: 'error', signal: AbortSignal.timeout(12000),
       headers: { Accept: 'application/json', 'User-Agent': 'PrimeMediaNewsroom/1.0 (rights verification)' }
     })
-    if (!response.ok) return { verified: false, creator: '' }
+    if (!response.ok) return { verified: false, creator: '', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0 }
     const payload = await response.json()
     const page = payload?.query?.pages?.[0]
     const info = page?.imageinfo?.[0]
     const metadata = info?.extmetadata || {}
     const actualUrl = safeHttps(info?.url)
+    const actualThumbUrl = safeHttps(info?.thumburl)
     const actualPage = safeHttps(info?.descriptionurl)
-    const actualLicence = plainMetadata(metadata.LicenseShortName?.value)
-    const actualLicenceUrl = safeHttps(metadata.LicenseUrl?.value)
+    const imageUrlValid = sourceImageUrl === actualUrl
+      ? (imageUrl === actualUrl || imageUrl === actualThumbUrl)
+      : sourceImageUrl === actualUrl && Boolean(actualThumbUrl) && imageUrl === actualThumbUrl
+    const actualLicence = normaliseVerifiedLicence(metadata.LicenseShortName?.value, metadata.LicenseUrl?.value)
+    const claimed = normaliseVerifiedLicence(claimedLicence, claimedLicenceUrl)
     const creator = plainMetadata(metadata.Artist?.value).slice(0, 450)
-    const noAttribution = ['public domain', 'cc0 1.0'].includes(actualLicence.toLowerCase())
-    const expectedUrl = VERIFIED_LICENSE_URLS[actualLicence.toLowerCase()]
-    const licenceUrlValid = actualLicence.toLowerCase() === 'public domain'
-      ? (!actualLicenceUrl || actualLicenceUrl === expectedUrl) && actualLicenceUrl === claimedLicenceUrl
-      : actualLicenceUrl === claimedLicenceUrl && actualLicenceUrl === expectedUrl
-    const verified = Boolean(actualUrl && actualUrl === imageUrl && actualPage === sourcePage &&
-      actualLicence.toLowerCase() === claimedLicence.toLowerCase() && licenceUrlValid &&
+    const noAttribution = ['public domain', 'cc0 1.0'].includes(actualLicence.label.toLowerCase())
+    const expectedUrl = VERIFIED_LICENSE_URLS[actualLicence.label.toLowerCase()]
+    const licenceUrlValid = Boolean(expectedUrl && actualLicence.url === expectedUrl &&
+      claimed.label.toLowerCase() === actualLicence.label.toLowerCase() &&
+      claimed.url === expectedUrl && claimedLicenceUrl === expectedUrl)
+    const verified = Boolean(actualUrl && imageUrlValid && actualPage === sourcePage &&
+      actualLicence.label.toLowerCase() === claimedLicence.toLowerCase() && licenceUrlValid &&
       expectedUrl && (noAttribution || creator.length > 0))
-    return { verified, creator: verified ? creator : '' }
+    return { verified, creator: verified ? creator : '', thumbnailUrl: verified ? actualThumbUrl : '', thumbnailWidth: verified ? Number(info?.thumbwidth) || 0 : 0, thumbnailHeight: verified ? Number(info?.thumbheight) || 0 : 0 }
   }
 
   if (provider === 'openverse') {
     const id = providerId.replace(/^(?:ov-|openverse-)/, '')
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return { verified: false, creator: '' }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return { verified: false, creator: '', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0 }
     const response = await fetch(`https://api.openverse.org/v1/images/${id}/`, {
       redirect: 'error', signal: AbortSignal.timeout(12000),
       headers: { Accept: 'application/json', 'User-Agent': 'PrimeMediaNewsroom/1.0 (rights verification)' }
     })
-    if (!response.ok) return { verified: false, creator: '' }
+    if (!response.ok) return { verified: false, creator: '', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0 }
     const item = await response.json()
     const actualUrl = safeHttps(item?.url)
+    const actualThumbUrl = safeHttps(item?.thumbnail)
     const actualPage = safeHttps(item?.foreign_landing_url)
+    const imageUrlValid = sourceImageUrl === actualUrl
+      ? (imageUrl === actualUrl || imageUrl === actualThumbUrl)
+      : sourceImageUrl === actualUrl && Boolean(actualThumbUrl) && imageUrl === actualThumbUrl
     const kind = String(item?.license || '').toLowerCase()
     const version = String(item?.license_version || '')
     const actualLicence = kind === 'pdm' ? 'Public domain' : kind === 'cc0' ? 'CC0 1.0' :
@@ -169,15 +199,15 @@ async function verifyProviderRights(provider: string, providerId: string, imageU
     const noAttribution = ['Public domain', 'CC0 1.0'].includes(actualLicence)
     const creator = plainMetadata(item?.creator).slice(0, 450)
     const verified = Boolean(item?.category === 'photograph' && item?.mature !== true &&
-      actualUrl === imageUrl && actualPage === sourcePage &&
+      imageUrlValid && actualPage === sourcePage &&
       actualLicence.toLowerCase() === claimedLicence.toLowerCase() &&
       actualLicenceUrl === claimedLicenceUrl &&
       VERIFIED_LICENSE_URLS[actualLicence.toLowerCase()] === actualLicenceUrl &&
       (noAttribution || creator.length > 0))
-    return { verified, creator: verified ? creator : '' }
+    return { verified, creator: verified ? creator : '', thumbnailUrl: verified ? actualThumbUrl : '', thumbnailWidth: verified ? Number(item?.thumbnail_width) || Number(item?.width) || 0 : 0, thumbnailHeight: verified ? Number(item?.thumbnail_height) || Number(item?.height) || 0 : 0 }
   }
 
-  return { verified: false, creator: '' }
+  return { verified: false, creator: '', thumbnailUrl: '', thumbnailWidth: 0, thumbnailHeight: 0 }
 }
 
 async function fetchImageWithValidatedRedirects(initialUrl: string) {
@@ -244,7 +274,7 @@ async function readImageLimited(response: Response, maximumBytes: number) {
       total += value.byteLength
       if (total > maximumBytes) {
         await reader.cancel().catch(() => undefined)
-        throw new Error('The original image exceeds the 10 MB import limit.')
+        throw new Error('The verified image exceeds the 5 MB newsroom storage limit.')
       }
       chunks.push(value)
     }
@@ -261,6 +291,15 @@ async function readImageLimited(response: Response, maximumBytes: number) {
   return bytes
 }
 
+function constantTimeEquals(left: string, right: string): boolean {
+  let difference = left.length ^ right.length
+  const length = Math.max(left.length, right.length)
+  for (let i = 0; i < length; i++) {
+    difference |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0)
+  }
+  return difference === 0
+}
+
 Deno.serve(async (request) => {
   const origin = request.headers.get('Origin') || ''
   if (origin && !allowedOrigins().includes(origin)) return reply(origin, 403, { error: 'Browser origin not allowed. Configure NEWSROOM_ADMIN_ORIGIN for the deployed website.' })
@@ -274,28 +313,42 @@ Deno.serve(async (request) => {
     const root = Deno.env.get('SUPABASE_URL')
     const anon = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY')
     const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-    if (!root || !anon || !service) {
+    const expectedCron = Deno.env.get('NEWSROOM_CRON_SECRET') || ''
+    const suppliedCron = request.headers.get('x-newsroom-cron-secret') || ''
+    if (!root || !service) {
       return reply(origin, 503, { error: 'Secure image download is not configured.' })
     }
 
-    const userClient = createClient(root, anon, {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-      auth: { persistSession: false, autoRefreshToken: false }
-    })
-    const { data: auth, error: authError } = await userClient.auth.getUser(token)
-    if (authError || !auth.user || auth.user.is_anonymous === true || auth.user.app_metadata?.provider === 'anonymous') return reply(origin, 401, { error: 'Session expired or reader-only sessions cannot import newsroom images.' })
+    const isTrustedAutomation = Boolean(
+      expectedCron.length >= 32 &&
+      constantTimeEquals(token, service) &&
+      constantTimeEquals(suppliedCron, expectedCron)
+    )
 
     const db = createClient(root, service, {
       auth: { persistSession: false, autoRefreshToken: false }
     })
-    const { data: canManageImages, error: accessError } = await userClient.rpc('prime_media_can_manage_images')
-    if (accessError || canManageImages !== true) {
-      return reply(origin, 403, { error: 'Image importing is not included in this newsroom account’s permissions.' })
+
+    if (!isTrustedAutomation) {
+      if (!anon) return reply(origin, 503, { error: 'Newsroom authentication is not configured.' })
+      const userClient = createClient(root, anon, {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false, autoRefreshToken: false }
+      })
+      const { data: auth, error: authError } = await userClient.auth.getUser(token)
+      if (authError || !auth.user || auth.user.is_anonymous === true || auth.user.app_metadata?.provider === 'anonymous') {
+        return reply(origin, 401, { error: 'Session expired or reader-only sessions cannot import newsroom images.' })
+      }
+      const { data: canManageImages, error: accessError } = await userClient.rpc('prime_media_can_manage_images')
+      if (accessError || canManageImages !== true) {
+        return reply(origin, 403, { error: 'Image importing is not included in this newsroom account’s permissions.' })
+      }
     }
 
     const body = await request.json().catch(() => ({}))
     const queueId = typeof body.queue_id === 'string' ? body.queue_id.trim() : ''
     const imageUrl = safeHttps(body.image_url)
+    const sourceImageUrl = safeHttps(body.source_image_url) || imageUrl
     const sourcePage = safeHttps(body.source_page)
     const provider = String(body.provider || '').trim().toLowerCase()
     const licence = String(body.licence || '').trim()
@@ -312,6 +365,9 @@ Deno.serve(async (request) => {
       Boolean(sourcePage) && Boolean(expectedLicenceUrl) && licenceUrlMatches && rightsBasis === 'licensed_provider'
 
     const publisherImport = ['publisher_source_unverified', 'publisher_permission'].includes(rightsBasis) && Boolean(queueId)
+    if (isTrustedAutomation && !licensedImport) {
+      return reply(origin, 403, { error: 'Automated imports are restricted to independently verified Openverse or Wikimedia licences.' })
+    }
     let rightsCheck: { verified: boolean; creator: string } = { verified: false, creator: '' }
     if (!licensedImport && !publisherImport) {
       return reply(origin, 403, { error: 'Image import requires a supported public-domain/open licence candidate or a separately authorised publisher image.' })
@@ -345,20 +401,31 @@ Deno.serve(async (request) => {
     } else {
       const imageHost = new URL(imageUrl).hostname.toLowerCase()
       const pageHost = new URL(sourcePage).hostname.toLowerCase()
-      if (provider === 'wikimedia commons' && (imageHost !== 'upload.wikimedia.org' || pageHost !== 'commons.wikimedia.org')) {
+      const originalImageHost = new URL(sourceImageUrl).hostname.toLowerCase()
+      if (provider === 'wikimedia commons' &&
+          (!['upload.wikimedia.org', 'thumb.wikimedia.org'].includes(imageHost) ||
+           originalImageHost !== 'upload.wikimedia.org' || pageHost !== 'commons.wikimedia.org')) {
         return reply(origin, 403, { error: 'Wikimedia candidate host does not match the expected Commons image and source domains.' })
       }
       if (provider === 'openverse' && pageHost === 'api.openverse.org') {
         return reply(origin, 403, { error: 'Openverse source page must be the original creator or publisher landing page.' })
       }
       const providerId = String(body.provider_id || '').trim()
-      rightsCheck = await verifyProviderRights(provider, providerId, imageUrl, sourcePage, licence, licenceUrl)
+      rightsCheck = await verifyProviderRights(provider, providerId, imageUrl, sourcePage, licence, licenceUrl, sourceImageUrl)
       if (!rightsCheck.verified) {
         return reply(origin, 403, { error: 'The image provider could not confirm this exact image URL, source page and reuse licence. Refresh discovery and inspect the original source.' })
       }
     }
 
-    const upstream = await fetchImageWithValidatedRedirects(imageUrl)
+    const maximumBytes = 5 * 1024 * 1024
+    const verifiedThumbnail = licensedImport && rightsCheck.verified
+      ? safeHttps(rightsCheck.thumbnailUrl)
+      : ''
+    // Prefer the provider-confirmed thumbnail for automated imports. It has
+    // already been tied to the exact original file and licence above, and it
+    // keeps image conversion/storage within the newsroom's 5 MB limits.
+    const downloadUrl = verifiedThumbnail || imageUrl
+    const upstream = await fetchImageWithValidatedRedirects(downloadUrl)
     if (!upstream.ok) {
       return reply(origin, 502, { error: `Image provider returned HTTP ${upstream.status}.` })
     }
@@ -366,15 +433,18 @@ Deno.serve(async (request) => {
     const mime = String(upstream.headers.get('content-type') || '')
       .split(';')[0].trim().toLowerCase()
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+      await upstream.body?.cancel().catch(() => undefined)
       return reply(origin, 415, { error: 'The image provider did not return a supported JPEG, PNG or WebP photograph.' })
     }
 
     const declaredLength = Number(upstream.headers.get('content-length') || 0)
-    if (declaredLength > 10 * 1024 * 1024) {
-      return reply(origin, 413, { error: 'The original image exceeds the 10 MB import limit.' })
+    if (declaredLength > maximumBytes) {
+      await upstream.body?.cancel().catch(() => undefined)
+      return reply(origin, 413, { error: 'The verified image exceeds the 5 MB newsroom storage limit.' })
     }
 
-    const bytes = await readImageLimited(upstream, 10 * 1024 * 1024)
+    const bytes = await readImageLimited(upstream, maximumBytes)
+
     const detectedMime = sniffImageMime(bytes)
     if (!detectedMime || detectedMime !== mime) {
       return reply(origin, 415, { error: 'The downloaded file content does not match its declared image type.' })
@@ -387,6 +457,8 @@ Deno.serve(async (request) => {
         'Content-Type': 'application/octet-stream',
         'Content-Length': String(bytes.byteLength),
         'X-Original-Content-Type': mime,
+        'X-Prime-Media-Image-Width': String(licensedImport && rightsCheck.verified ? rightsCheck.thumbnailWidth : 0),
+        'X-Prime-Media-Image-Height': String(licensedImport && rightsCheck.verified ? rightsCheck.thumbnailHeight : 0),
         'X-Prime-Media-Rights-Verified': licensedImport && rightsCheck.verified ? 'true' : 'false',
         'X-Prime-Media-Verified-Creator': licensedImport && rightsCheck.verified ? encodeURIComponent(rightsCheck.creator) : ''
       }
@@ -396,3 +468,4 @@ Deno.serve(async (request) => {
     return reply(origin, 502, { error: message })
   }
 })
+

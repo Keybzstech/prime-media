@@ -30,7 +30,7 @@ export function collectArticleBody(root, limit = ARTICLE_BODY_LIMIT) {
 export function selectArticleBody(document, sciDev = false, limit = ARTICLE_BODY_LIMIT, publisherHost = "") {
   // Explicit ordered selectors. A comma-list querySelector may return an
   // enclosing <article> before a specific body, including unrelated content.
-  const selectors = sciDev ? ['.fl-module-fl-post-content .fl-module-content'] : publisherHost === 'news.mongabay.com' ? ['article.post.type-post.status-publish'] : [
+  const selectors = sciDev ? ['.fl-module-fl-post-content .fl-module-content'] : publisherHost === 'news.mongabay.com' ? ['article.post.type-post.status-publish'] : publisherHost === '360info.org' ? ['article .copy.main-copy'] : [
     // Verified Global Voices single-article template (not the site-wide main).
     ...(publisherHost === 'globalvoices.org' ? ['.full-article .entry','.entry-container .entry'] : []),
     '[itemprop="articleBody"]','.article-body','.article__body','.story-body','.post-content',

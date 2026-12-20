@@ -15,3 +15,12 @@ export function feedPublicationTimestamp(item) {
  const raw=field(item?.pubDate??item?.published).trim();
  return raw?Date.parse(raw):NaN;
 }
+
+// A longer explicit publisher summary can replace the same truncated RSS
+// metadata, never a different/edited story or a provider-generated summary.
+export function shouldRefreshFeedExcerpt(previous,next) {
+ const old=String(previous??'').trim(),fresh=String(next??'').trim();
+ if(!fresh||fresh.length<=old.length+20)return false;
+ const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ return !old||normalize(fresh).startsWith(normalize(old).replace(/\s+$/,''));
+}

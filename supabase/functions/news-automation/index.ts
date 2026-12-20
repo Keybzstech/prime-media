@@ -6,7 +6,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
-import { resolveRegisteredArticle, publisherFeedExcerpt, feedPublicationTimestamp } from '../_shared/publishingFeedIntake.mjs'
+import { resolveRegisteredArticle, publisherFeedExcerpt, feedPublicationTimestamp, shouldRefreshFeedExcerpt } from '../_shared/publishingFeedIntake.mjs'
 
 type FeedItem = Record<string, unknown>
 type Source = { id: string; name: string; feed_url: string; source_homepage: string; notes?: string | null; full_text_research_allowed: boolean; commercial_republication_allowed: boolean; image_reuse_allowed: boolean; rights_reference: string | null; rights_status: string }
@@ -15,7 +15,7 @@ type Source = { id: string; name: string; feed_url: string; source_homepage: str
 // still requires a verified Supabase session and an administrator profile.
 function allowedOrigins(): string[] {
   const local = [
-    'http://localhost:5173',
+    'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:5199',
     'http://127.0.0.1:5199'
@@ -480,6 +480,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       sources_checked: 0,
       queued: 0,
       duplicates: 0,
+      excerpts_refreshed: 0,
       skipped: 0,
       stale_skipped: 0,
       enriched: 0,
@@ -569,6 +570,29 @@ Deno.serve(async (request: Request): Promise<Response> => {
           else if (insertError.code === '23505') {
             report.duplicates++
 
+            // Refresh only a same-story, longer publisher RSS summary. Never
+            // touch an edited/research-ready/published item or overwrite text.
+            if (sourceExcerpt.length > 20) {
+              const {data: previous, error: lookupError} = await db.from('newsroom_ingestion_queue')
+                .select('id,source_excerpt,source_published_at').eq('source_id',source.id)
+                .eq('original_url',originalUrl).eq('review_status','pending')
+                .is('reviewed_by',null).is('reviewed_at',null)
+                .is('published_article_id',null).is('rewritten_draft',null)
+                .eq('research_editorial_done',false).in('research_status',['pending','held']).maybeSingle()
+              if (lookupError) console.warn('RSS excerpt lookup failed:',lookupError.message)
+              if (previous && Date.parse(String(previous.source_published_at||''))===timestamp && shouldRefreshFeedExcerpt(previous.source_excerpt,sourceExcerpt)) {
+                let update=db.from('newsroom_ingestion_queue').update({source_excerpt:sourceExcerpt,research_next_attempt_at:null})
+                  .eq('id',previous.id).eq('review_status','pending')
+                  .is('reviewed_by',null).is('reviewed_at',null)
+                  .is('published_article_id',null).is('rewritten_draft',null)
+                  .eq('research_editorial_done',false).in('research_status',['pending','held'])
+                update=previous.source_excerpt==null ? update.is('source_excerpt',null) : update.eq('source_excerpt',previous.source_excerpt)
+                const {data: changed,error: refreshError}=await update.select('id')
+                if(refreshError) console.warn('RSS excerpt refresh failed:',refreshError.message)
+                else report.excerpts_refreshed+=changed?.length||0
+              }
+            }
+
             if (images.length) {
               const { data: updated, error: updateError } = await db
                 .from('newsroom_ingestion_queue')
@@ -633,4 +657,5 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return respond(origin, 500, { error: 'Unexpected news automation error. See Edge Function logs.' })
   }
 })
+
 
