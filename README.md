@@ -1,29 +1,68 @@
-# THE PRIME MEDIA
+# THE PRIME MEDIA — newsroom platform
 
-Existing React + Vite newsroom application with Supabase backend assets, migrations, and Edge Functions.
+Existing React + Vite newsroom application with Supabase migrations, Edge Functions, scheduled workers, local AI integration and editorial administration. This is an incremental continuation of the existing Prime Media project, not a replacement website.
 
-## Repository safety
+## Core publication contract
 
-- Do not commit `.env` files, service-role keys, database passwords, or provider secrets.
-- Browser configuration must use only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or the supported anon-key fallback).
-- Supabase Edge Function secrets must be configured in the Supabase project, not stored in this repository.
-- Files in `supabase/migration-review-candidates/` are review material, not deployable migrations. Only reviewed files in `supabase/migrations/` are migration candidates.
+- Public news stories are Prime Media articles hosted internally. External RSS headlines are research/intake material only and must not be presented as public Prime Media articles.
+- The public homepage no longer mounts the external Live News Wire.
+- Automatic research-based publication requires at least two independent corroborating publisher domains and at least 300 qualifying source-evidence words. The originating publisher never counts as a corroborating publisher.
+- Search snippets, discovery leads, duplicate/syndicated text and source headlines do not satisfy the evidence threshold.
+- Automatic publication requires original article content, current source eligibility, a selected image, complete image attribution/metadata, and a locally stored image object.
+- Manual and automatic publication routes are protected by database readiness checks. The publication trigger enforces the article and image requirements, not just the UI.
+- Preparation and due-publication are separate scheduled processes. A successful drafting run is not proof that an article has been published.
+- Ollama remains the local AI provider. Preserve `qwen2.5:3b` for editorial drafting and `moondream:v2` for image assistance. Paid generative-AI fallback remains disabled.
 
-## Current build blockers found in the supplied source archive
+## Publisher permission commands
 
-The source archive did not include a root `index.html`, `scripts/prerender-articles.mjs`, or `scripts/audit.mjs`. A Vite `index.html` entry point has been added for the project structure. The existing `package.json` still invokes the missing prerender and audit scripts. Do not configure a production deployment until those scripts have been restored or the build pipeline has been deliberately repaired and tested.
+The new command-based rights feature is represented by:
 
-## Upload to GitHub on Windows
+- `src/admin/PublisherRightsCommandDesk.jsx`
+- `supabase/migrations/20261220173432_prime_media_command_managed_publisher_rights_production.sql`
+- `supabase/migrations/20261220173452_prime_media_enforce_command_rights_in_research_and_media_gates.sql`
+- `tests/prime-media-publisher-command-rights.test.mjs`
 
-After downloading and extracting this ZIP, you can run `UPLOAD-TO-GITHUB.ps1` from PowerShell. The script clones the private `Keybzstech/prime-media` repository, copies the project, commits, and pushes it. It stops rather than overwrite an existing local target folder. GitHub may open a browser authentication prompt.
+It provides explicit administrator commands for feed intake, content reuse, full-text research, image reuse, commercial reuse and revocation. No proof documents, contracts, certificates, licence URLs or attachments are requested. A licence label is optional metadata. The audit record distinguishes an administrator's internal operational grant from legal rights independently verified; it must never describe a command as independent legal verification. The two active migration files are exact exports of the production migration records and must not be reapplied to that database. No source permissions are granted by default.
+
+## Important files
+
+- `src/admin/NewsAutomationManager.jsx` — newsroom operations and publisher administration.
+- `src/admin/PublisherRightsCommandDesk.jsx` — administrator command interface and audit history.
+- `supabase/functions/news-article-research/` — source research and independent evidence collection.
+- `supabase/functions/news-editorial-draft/` — local AI editorial drafting.
+- `supabase/functions/newsroom-automation-worker/` — scheduled preparation, research continuation, photo discovery and publication handoff.
+- `supabase/functions/news-image-search/` and `news-image-download/` — image discovery and local media import.
+- `supabase/functions/_shared/` — evidence, automation, image and publication policy helpers.
+- `supabase/operations/PRIME_MEDIA_AUTOMATED_PUBLISHER_FINAL_VERIFY.sql` — read-only production verification.
 
 ## Local setup
 
 1. Install Node.js 22 or a compatible supported release.
-2. Run `npm ci`.
-3. Configure local browser-safe Supabase variables in `.env.local` (never commit this file).
+2. Run `npm ci` from the repository root.
+3. Configure local browser-safe Supabase variables in `.env.local` using only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or the supported anon-key fallback). Never commit `.env` files or service-role keys.
 4. Run `npm run dev`.
+5. Run `npm test`, `npm run audit`, and `npm run build` before deployment.
 
-## Netlify
+## Release and deployment safety
 
-The existing `netlify.toml` defines `npm run build` and publishes `dist`. Verify the build scripts and Supabase environment variables before enabling production deployments.
+- The publisher-rights migrations are already applied in production. The obsolete draft is retained for historical reference outside the active migration directory. Compare all local and remote migration histories before any future schema deployment.
+- Do not grant any publisher permissions globally or by default.
+- Do not enable public external headline links or the public RSS wire.
+- Keep service-role credentials and provider secrets in Supabase/Netlify environment settings, never in source files.
+- Verify the preparation cron and due-publication cron separately. Never infer successful publication from a draft count.
+- Use `supabase/operations/PRIME_MEDIA_AUTOMATED_PUBLISHER_FINAL_VERIFY.sql` after deployment and inspect actual article rows, image objects, cron outcomes and run logs.
+- Keep the production deployment on the existing `Keybzstech/prime-media` repository and `main` branch. This working source snapshot has no `.git` metadata, so it cannot push or create a GitHub commit by itself.
+
+## Current source-bundle verification
+
+- Automated tests: the release tests target the exact two production publisher-rights migrations; see the final release verification record for the rerun result.
+- Dependency installation, the project audit and the Vite production client build succeeded. Article prerendering was skipped because browser-safe Supabase and public-site build variables were not supplied locally. See the final release verification record for the precise scope of the checks.
+- Netlify Agent Runner: the connected account reported exhausted AI credits, so this package was prepared locally and was not deployed by the coding agent.
+- No publisher permissions were granted automatically. The two matching migrations are already applied in production; this package does not execute them again.
+
+
+## Production database update — 20 December 2026
+
+The command-driven publisher-rights SQL has been applied directly to the connected Supabase project. See `supabase/operations/PRIME_MEDIA_PRODUCTION_SQL_APPLIED_20261220.md` for the migration versions, RPC contract, commands and verification. No publisher permissions were granted automatically. Do not reapply the superseded draft migration retained in `supabase/operations/archived-migrations/`.
+
+**Latest release note:** See [verified repair and manual deployment](PRIME_MEDIA_VERIFIED_REPAIR_20261220.md) for the 20 December corrective release and current production/test status. Earlier snapshots are historical.

@@ -1,0 +1,1 @@
+ALTER POLICY "Public read complete published articles" ON public.articles USING (status='published' AND is_public IS TRUE AND published_at IS NOT NULL AND published_at <= now() AND length(btrim(coalesce(body,''))) > 0);

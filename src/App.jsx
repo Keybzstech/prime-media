@@ -15,7 +15,6 @@ const AdminDashboard = lazy(() => import('./admin/AdminDashboard.jsx'))
 const StaffAcceptInvitation = lazy(() => import('./staff/StaffAcceptInvitation.jsx'))
 const PrivateReaderChat = lazy(() => import('./components/PrivateReaderChat.jsx'))
 const PublicInfoPage = lazy(() => import('./components/PublicInfoPage.jsx'))
-const LiveNewsWire = lazy(() => import('./components/LiveNewsWire.jsx'))
 const MAX_DEPTH = 3
 const REPLIES_PREVIEW = 3
 const ARTICLES_PER_PAGE = 12
@@ -81,7 +80,7 @@ function SiteNavigation({
           ))}
         </div>
         <div className="nav-utility-links">
-          <a href="/#prime-live-news-wire" onClick={closeMenu}>Live News</a>
+          <button type="button" onClick={() => selectCategory('All News')}>Latest news</button>
           <a href="/about/" onClick={closeMenu}>About</a>
           <a href="/contact/" onClick={closeMenu}>Contact</a>
         </div>
@@ -680,10 +679,12 @@ function PublicSite() {
   }, [articles, loading])
 
   const filtered = useMemo(() => articles.filter((a) => (category === 'All News' || a.category === category) && `${a.title} ${a.summary} ${a.category} ${(a.tags || []).join(' ')}`.toLowerCase().includes(search.toLowerCase())), [articles, category, search])
-  const visibleArticles = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount])
-  const remainingCount = Math.max(0, filtered.length - visibleCount)
-  useEffect(() => { setVisibleCount(ARTICLES_PER_PAGE) }, [category, search])
   const featured = filtered.find((a) => a.featured) || filtered[0]
+  const showFeatured = Boolean(featured && !search && category === 'All News')
+  const gridArticles = useMemo(() => showFeatured ? filtered.filter(a => a.id !== featured.id) : filtered, [filtered, showFeatured, featured])
+  const visibleArticles = useMemo(() => gridArticles.slice(0, visibleCount), [gridArticles, visibleCount])
+  const remainingCount = Math.max(0, gridArticles.length - visibleCount)
+  useEffect(() => { setVisibleCount(ARTICLES_PER_PAGE) }, [category, search])
   const breakingArticle = articles.find((article) => article.breaking)
   const breakingSpeed = Math.max(1, Math.min(10, Number(breakingSettings.animation_speed) || 5))
   const breakingMotion = breakingSettings.animation_enabled && breakingSettings.animation_style !== 'none'
@@ -725,6 +726,7 @@ function PublicSite() {
         activeCategory={category}
         onSelectCategory={(nextCategory) => {
           setCategory(nextCategory)
+          setSearch('')
           setSelectedId(null)
           setRouteKind('home')
           setArticleNotFound(false)
@@ -852,12 +854,6 @@ function PublicSite() {
         <TrackedAdvertisement key={ad.id} ad={ad} />
       ))}
 
-      {!selected && (
-        <Suspense fallback={null}>
-          <LiveNewsWire />
-        </Suspense>
-      )}
-
       <div className="page-layout">
         <aside className="sidebar left-sidebar">
           <h3>NEWS SECTIONS</h3>
@@ -933,7 +929,7 @@ function PublicSite() {
             <>
               <div className="search-box public-search-box"><label className="sr-only" htmlFor="prime-public-search">Search published news</label><input id="prime-public-search" type="search" aria-label="Search published news" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search headlines, topics and sections…" />{search && <button type="button" onClick={() => setSearch('')} aria-label="Clear search">Clear</button>}</div>
               {loading && <p>Loading latest news...</p>}
-              {featured && !search && category === 'All News' && (
+              {showFeatured && (
                 <section className="featured-story">
                   <span className="category-label">{featured.category}</span>
                   <h1>{featured.title}</h1>
@@ -942,20 +938,18 @@ function PublicSite() {
                   {featured.image ? <img src={featured.image} alt={featured.imageAlt || featured.title} loading="eager" fetchPriority="high" decoding="async" /> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}
                 </section>
               )}
-              <h2 className="section-title">{category === 'All News' ? 'Latest News' : category}</h2>
+              {(!showFeatured || gridArticles.length > 0) && <h2 className="section-title" id="latest-news">{category === 'All News' ? 'Latest news' : category}</h2>}
               {!loading && filtered.length === 0 && (
                 <section className="public-empty-state" aria-live="polite">
-                  <span className="public-empty-icon" aria-hidden="true">✦</span>
-                  <p className="section-kicker">THE PRIME MEDIA NEWSROOM</p>
                   <h3>{search ? 'No matching stories found' : 'Fresh reporting is on its way'}</h3>
                   <p>{search ? `We could not find a published story matching “${search}”. Try another keyword or browse a section.` : 'There are no published stories in this section at the moment. Check back soon for verified reporting and updates.'}</p>
-                  {search ? <button type="button" className="primary-button" onClick={() => { setSearch(''); setCategory('All News') }}>Clear search</button> : <a className="primary-button" href="/#prime-live-news-wire">Explore Live News</a>}
+                  {search ? <button type="button" className="primary-button" onClick={() => { setSearch(''); setCategory('All News') }}>Clear search</button> : <button type="button" className="primary-button" onClick={() => { setSearch(''); setCategory('All News'); refresh() }}>Browse latest news</button>}
                 </section>
               )}
               <div className="article-grid">
                 {visibleArticles.map((a) => (
                   <article className="news-card" key={a.id}>
-                    {a.image ? <img src={a.image} alt={a.imageAlt || a.title} loading="lazy" decoding="async" /> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}
+                    <a className="news-card-image" href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }} aria-label={a.title}>{a.image ? <img src={a.image} alt={a.imageAlt || a.title} loading="lazy" decoding="async" /> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}</a>
                     <div className="card-content">
                       <span className="category-label">{a.category}</span>
                       <h3><a href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }}>{a.title}</a></h3>
@@ -978,9 +972,9 @@ function PublicSite() {
                   </button>
                 </div>
               )}
-              {!loading && filtered.length > 0 && (
+              {!loading && gridArticles.length > ARTICLES_PER_PAGE && (
                 <p aria-live="polite" style={{ textAlign: 'center', fontSize: '0.9rem', opacity: 0.75 }}>
-                  Showing {visibleArticles.length} of {filtered.length} articles
+                  Showing {visibleArticles.length} of {gridArticles.length} additional articles
                 </p>
               )}
               <button className="refresh-button" onClick={refresh}>Refresh news</button>
@@ -993,7 +987,7 @@ function PublicSite() {
           {articles.slice(0, 5).map((a) => (
             <a className="top-story" key={a.id} href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }}><small>{a.category}</small>{a.title}</a>
           ))}
-          <div className="side-box"><h3>EDITORIAL</h3><p>Stories are reviewed by our editorial team before publication.</p></div>
+          <div className="side-box"><h3>EDITORIAL</h3><p>Prime Media combines automated research safeguards with editorial review. Read our editorial standards.</p></div>
           {sidebarAds.map(ad => (
             <TrackedAdvertisement key={ad.id} ad={ad} />
           ))}

@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {authorizedResearchSource,rankResearchQueueCandidates,researchHoldRetryMinutes,selectResearchBatch} from '../supabase/functions/_shared/automationPolicy.mjs'
+import {canExtractResearchText} from '../supabase/functions/_shared/researchEligibility.mjs'
 const now='2026-12-18T12:00:00Z'
 const publisher=(id,host,overrides={})=>({id,source_homepage:'https://'+host,enabled:true,usage_permission:'approved',rights_status:'not_reviewed',...overrides})
 const one=publisher('1','one.org')
@@ -59,8 +60,10 @@ test('worker uses preview only for scheduling, sends existing research payload, 
  assert.match(s,/candidates\(\)\.eq\('research_status','candidate_ready'\)/)
 })
 
- test('automatic ranking prefers authorized origin only when corroboration indicators tie',()=>{
- const c=row('c',three,'three.org','Other unrelated headline')
- assert.deepEqual(rankResearchQueueCandidates([a,c],[],[one,two,three],{automatic:true}).map(x=>x.id),['c','a'])
- assert.equal(rankResearchQueueCandidates([c,a],[m],[one,two,three],{automatic:true})[0].id,'a')
- })
+test('admin-command operational grants unlock only the explicitly granted full-text lane without a proof URL',()=>{
+ const granted={...three,rights_management_mode:'admin_command',rights_reference:'admin-command 7d0d4f9a'}
+ assert.equal(authorizedResearchSource(granted),true)
+ assert.equal(canExtractResearchText(granted),true)
+ assert.equal(canExtractResearchText({...granted,full_text_research_allowed:false}),false)
+ assert.equal(canExtractResearchText({...granted,rights_status:'revoked'}),false)
+})

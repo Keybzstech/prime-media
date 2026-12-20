@@ -64,7 +64,7 @@ test('all fetch routes enforce publisher authorization, no short cap, primary an
  assert.doesNotMatch(s,/page\.cleaned\.slice\(0,\s*5000\)/)
  assert.doesNotMatch(s,/join\('\\n\\n'\)\.slice\(0,\s*7000\)/)
  assert.match(s,/primary_capture_status/)
- assert.match(s,/const researchReady = fallbackReady/)
+ assert.match(s,/const researchReady = assessed.ready === true && independent.length >= 2 && publisherDomains.length >= 2 && evidenceWords >= 300/)
  assert.match(s,/primary = null/)
 })
 

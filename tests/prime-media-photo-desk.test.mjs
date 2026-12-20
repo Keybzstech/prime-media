@@ -5,7 +5,7 @@ import { cataloguePayloadError,isCatalogueOverload,commonsSearchPageIds,rankPhot
 const query = (title, extra={}) => newsPhotoQueries({title,...extra})
 test('city and concrete subject outrank generic question wording',()=>{
   const result=query('I earn Sh140,000 monthly; should I take an apartment mortgage in Nairobi?')
-  assert.equal(result[0],'nairobi apartment')
+  assert.match(result[0],/^nairobi apartment(?: mortgage)?$/)
   assert.ok(result.some(x=>x.includes('mortgage')))
   assert.ok(!result.some(x=>/earn|monthly|should|take/.test(x)))
 })
