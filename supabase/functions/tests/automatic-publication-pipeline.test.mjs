@@ -21,9 +21,9 @@ test('search has a bounded event-date window and remains one basic request',()=>
  assert.equal(tavilySearchRequest(title,'',['other.example'],NaN,now),null)
  assert.equal(tavilySearchRequest(title,'',['other.example'],now+3600000,now),null)
 })
-test('after deep authorized evidence, approved RSS-only alternate hosts can be searched without authorizing extraction',()=>{
+test('approved RSS-only alternate hosts may supply metadata only without authorizing extraction',()=>{
  const sources=[source('a','a.example',true),source('b','b.example',false),source('c','c.example',true),{...source('d','d.example',true),rights_status:'revoked'}]
- assert.deepEqual(tavilySearchHosts(sources,root,'original'),['a.example','c.example'])
+ assert.deepEqual(tavilySearchHosts(sources,root,'original'),['a.example','b.example','c.example'])
  const existing=[{url:'https://a.example/news/1',evidence_type:'authorized_article_text',text:Array(280).fill('evidence').join(' ')}]
  assert.deepEqual(tavilySearchHosts(sources,root,'original',existing),['b.example','c.example'])
 })
@@ -66,13 +66,13 @@ test('queue ranking prefers a story with two independent potential corroborating
 })
 test('continuation and photo desk execute before new research; automatic photo lanes filter by evidence',()=>{
  const worker=readFileSync(new URL('../newsroom-automation-worker/index.ts',import.meta.url),'utf8')
- assert.ok(worker.indexOf('// Continue one researched brief')<worker.indexOf('// Research one fresh and one older'))
+ assert.ok(worker.indexOf('// Continue a researched draft')<worker.indexOf('// Research one fresh and one older'))
  assert.ok(worker.indexOf('// Retry imports for previously discovered leads')<worker.indexOf('// Research one fresh and one older'))
  assert.match(worker,/settings.publishing_mode==='automatic' \? photoBase\(\).eq\('research_status','candidate_ready'\)/)
  assert.match(worker,/if \(settings.publishing_mode === 'manual'\) \{/)
  const draft=readFileSync(new URL('../news-editorial-draft/index.ts',import.meta.url),'utf8')
  assert.match(draft,/prime_media_validate_auto_research/)
- assert.match(draft,/prime_media_researched_article_v4_attempt_/)
+ assert.match(draft,/prime_media_researched_article_v5_attempt_/)
 })
 test('all four Edge Function entrypoints parse as TypeScript',()=>{
  for(const path of ['news-automation','news-article-research','news-editorial-draft','newsroom-automation-worker']) {

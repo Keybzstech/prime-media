@@ -1,3 +1,5 @@
+import { cleanFeedText } from './feedText.mjs'
+import { canExtractResearchText } from './researchEligibility.mjs'
 // Deterministic policy for scheduled editorial preparation.
 // This controls draft preparation only; it never grants approval or publication.
 export function isEligibleForAutomatedPreparation(settings) {
@@ -60,7 +62,7 @@ export function planResearchLanes(ranked, backlog, paidEnabled) {
 // previews to metadata from the currently approved source registry.
 const RESEARCH_STOP = new Set('the a an and for from with into over after before says said about news this that these those has have had will was were are is be been of in on at to as by it its his her their our your amid latest today kenya kenyans'.split(' '))
 function previewWords(value) {
-  return new Set((String(value || '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(x => !RESEARCH_STOP.has(x)))
+  return new Set((cleanFeedText(value, 10000).normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []).filter(x => !RESEARCH_STOP.has(x)))
 }
 function previewHost(value) {
   try {
@@ -77,11 +79,8 @@ function publisherDomain(host) {
   if(['bbc.co.uk','bbc.com','bbci.co.uk'].includes(root))return 'bbc.com'
   return root
 }
-export function authorizedResearchSource(source) {
-  const reference = String(source?.rights_reference || '').trim()
-  return Boolean(source?.id && source.enabled === true && source.usage_permission === 'approved' &&
-    source.full_text_research_allowed === true && ['approved','partial'].includes(source.rights_status) &&
-    reference && (!/^[a-z][a-z0-9+.-]*:\/\//i.test(reference) || previewHost(reference)))
+export function authorizedResearchSource(source, now = Date.now()) {
+  return canExtractResearchText(source, now)
 }
 function previewPublisher(source, url) {
   if (!source?.id || source.enabled !== true || source.usage_permission !== 'approved' || source.rights_status === 'revoked') return ''
@@ -124,10 +123,17 @@ export function rankResearchQueueCandidates(candidates, history, sources, option
     const weight=values.reduce((sum,row)=>sum+row.weight,0);
     const evidenceWords=values.reduce((sum,row)=>sum+row.words,0);
     const possibleReady=matches.size>=2 && (values.some(row=>row.authorized) || evidenceWords>=300);
-    return { item,index,domains:matches.size,weight,evidenceWords,possibleReady,authorized:authorizedResearchSource(source) }
+    // Persisted summary values are ranking hints ONLY; never evidence authorization.
+    // Include a previously corroborated story when fresh metadata has not yet caught up.
+    const prior = item.research_summary || item.research_evidence?.research_summary || {}
+    const priorDomains = Math.min(3, Math.max(0, Number(prior.independent_source_count) || 0))
+    const priorWords = Math.min(300, Math.max(0, Number(prior.evidence_word_count) || 0))
+    return { item,index,domains:matches.size,weight,evidenceWords,possibleReady,priorDomains,priorWords,authorized:authorizedResearchSource(source) }
   }).sort((a,b)=>(options.automatic ? Number(b.possibleReady)-Number(a.possibleReady) : 0) ||
-    Math.min(b.domains,3)-Math.min(a.domains,3) || Math.min(b.weight,6)-Math.min(a.weight,6) ||
-    (options.automatic ? Math.min(b.evidenceWords,300)-Math.min(a.evidenceWords,300) : 0) || Number(b.authorized)-Number(a.authorized) || a.index-b.index).map(x=>x.item)
+    (options.automatic ? Math.max(Math.min(b.domains,3),b.priorDomains)-Math.max(Math.min(a.domains,3),a.priorDomains) : Math.min(b.domains,3)-Math.min(a.domains,3)) ||
+    Math.min(b.weight,6)-Math.min(a.weight,6) ||
+    (options.automatic ? Math.max(Math.min(b.evidenceWords,300),b.priorWords)-Math.max(Math.min(a.evidenceWords,300),a.priorWords) : 0) ||
+    Number(b.authorized)-Number(a.authorized) || a.index-b.index).map(x=>x.item)
 }
 // Old, uncorroborated reports remain visible, but no longer crowd out new
 // stories by repeatedly retrying each day. No permanent hold or deletion.

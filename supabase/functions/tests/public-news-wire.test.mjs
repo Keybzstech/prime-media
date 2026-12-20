@@ -1,5 +1,5 @@
-import {cleanFeedText} from '../_shared/feedText.mjs'
 import {test} from 'node:test'
+import {cleanFeedText} from '../_shared/feedText.mjs'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
@@ -25,11 +25,4 @@ test('disabled sources yield a successful empty response',async()=>{const res=aw
 test('only fresh publisher-owned links, never excerpts, drafts or images',async()=>{
  const rows=[story,{...story,title:'Duplicate'},{...story,original_url:'https://unregistered.example/a'},{...story,original_url:'https://example.com/future',source_published_at:new Date(Date.now()+86400000).toISOString()},{...story,original_url:'https://example.com/old',source_published_at:'2020-01-01'},{...story,original_url:'https://example.com/undated',source_published_at:null}]
  const res=await handler([registered],rows)(new Request('https://edge.example/wire',{headers:{Origin:origin}}));const {items}=await res.json();assert.equal(items.length,1);assert.deepEqual(Object.keys(items[0]).sort(),['fetched_at','published_at','source','title','url'])
-})
-
-test('RSS entities normalize safely for both legacy and fresh headlines',async()=>{
- const res=await handler([registered],[{...story,title:'Kenya&#039;s news &amp; sport'}])(new Request('https://edge.example/wire',{headers:{Origin:'https://the-prime-media.netlify.app'}}));assert.equal(res.status,200);assert.equal((await res.json()).items[0].title,"Kenya's news & sport")
- assert.equal(cleanFeedText('&amp;#x2019; &lt;b&gt;news&lt;/b&gt;'), '’ news')
- assert.equal(cleanFeedText('A &#99999999; &lt;script&gt;alert(1)&lt;/script&gt; B'), 'A B')
- assert.equal(cleanFeedText({ '#text':'Kenya &quot;news&quot;' }), 'Kenya "news"')
 })

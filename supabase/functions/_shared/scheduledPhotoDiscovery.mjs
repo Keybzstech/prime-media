@@ -811,7 +811,7 @@ export function photoDiscoveryStatus(leads, providerStatus) {
 
 export const PHOTO_PROVIDERS = Object.freeze(['Wikimedia Commons', 'Openverse'])
 export const PHOTO_DISCOVERY_RETRY_MS = 30 * 60 * 1000
-export const PHOTO_NO_MATCH_RETRY_MS = 6 * 60 * 60 * 1000
+export const PHOTO_NO_MATCH_RETRY_MS = 60 * 60 * 1000
 
 // Database state is authoritative; an absent row means no recorded cooldown.
 // Do not send any catalogue requests for a provider with an active cooldown.
@@ -845,7 +845,7 @@ export async function discoverPhotoLeads(input, fetcher = fetch, options = {}) {
   const item = typeof input === 'string' ? { title: input } : (input || {})
   const title = String(item.title || '')
   const originalUrl = String(item.originalUrl || item.original_url || '')
-  const context = [item.sourceName, item.source_name, item.sourceExcerpt, item.source_excerpt, item.category, item.location, item.tags]
+  const context = [item.sourceName, item.source_name, item.sourceExcerpt, item.source_excerpt, item.source_full_text, item.sourceFullText, item.body, item.vision_description, item.category, item.location, item.tags]
     .flatMap(value => Array.isArray(value) ? value : [value])
     .filter(Boolean).join(' ').slice(0, 1200)
   const queries = newsPhotoQueries(item)

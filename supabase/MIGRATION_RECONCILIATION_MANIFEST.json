@@ -1,223 +1,335 @@
 {
-    "project_ref":  "lmvvilcrnbjezzltgegz",
-    "status":  "54 source migrations; includes historical image candidate rights nullability, minimum relevance enforcement and retry eligibility for legacy low-score candidates. Production migration history must be reconciled before deployment.",
-    "migration_count":  54,
-    "migrations":  [
-                       {
-                           "filename":  "20261126000100_private_reader_chat.sql",
-                           "sha256":  "57751de5f958201dacb725f2d3131101b2c62c4ba2da96d0d1c36d595cb7a33f"
-                       },
-                       {
-                           "filename":  "20261126000200_private_chat_subject_validation.sql",
-                           "sha256":  "9c5687d1d71cf89e2f009f3530cedbe3655c44d7d38f775102e2820aa862cbb5"
-                       },
-                       {
-                           "filename":  "20261126000300_newsroom_publishing_mode.sql",
-                           "sha256":  "c3da78078d9df133f9dc173025205fe309ad771f8cf23780fda06b69c5852ac1"
-                       },
-                       {
-                           "filename":  "20261127000100_newsroom_scheduled_rss_fetch.sql",
-                           "sha256":  "8f10759e6b2eeeda1844323f1a5f5c50005806d97d7f6689071e340f0ccd5858"
-                       },
-                       {
-                           "filename":  "20261127000200_newsroom_verified_media_optional_metadata.sql",
-                           "sha256":  "bdc29ffde82ab552aab5d049dfda7fe93b15f12a39bf5ea1108db39f2969f7d2"
-                       },
-                       {
-                           "filename":  "20261127000300_newsroom_automated_preparation.sql",
-                           "sha256":  "1d59bf8b90f658a4a723f9c0e798d36b404115aca84b4010097ce6161d8369dd"
-                       },
-                       {
-                           "filename":  "20261127000400_newsroom_editorial_queue_tracking.sql",
-                           "sha256":  "0647be7ec078483eee2127fed6f2a19d50673ebfd41938f6c72117129b4697b3"
-                       },
-                       {
-                           "filename":  "20261127000500_editorial_preparation_independent_of_rss.sql",
-                           "sha256":  "a0a6866ecd4f3ad756bfc48f8db9a58a5c3a151f5955d920cda0de6a14143ecd"
-                       },
-                       {
-                           "filename":  "20261127000600_newsroom_run_log_admin_read.sql",
-                           "sha256":  "bc5b434c7d3997b0c5d6a0b6cfc3762eb48cb43fb21c4f77ae17d85c9892e090"
-                       },
-                       {
-                           "filename":  "20261127000700_guard_scheduled_publication_integrity.sql",
-                           "sha256":  "b00f1f1f4cf346b51e5e57e5f6bc1da3d680ba2c4c9c5428884d314c9bd4e259"
-                       },
-                       {
-                           "filename":  "20261127000800_newsroom_scheduler_heartbeat.sql",
-                           "sha256":  "588eb29b4d255100cf5f3912f88b28cc537ec6fa8d34ae80680c9d30807a16fa"
-                       },
-                       {
-                           "filename":  "20261128000100_grant_newsroom_queue_update.sql",
-                           "sha256":  "954e9b97c923b9f07bd778aadbceb5aa7c788e12a93ebed256c6a5fe9677c584"
-                       },
-                       {
-                           "filename":  "20261130000100_prime_media_distributed_local_ai_workers.sql",
-                           "sha256":  "136a4ab954e55bf8ece339dddd4403f2ef8d48c60801fa312e0a86a9c0b94626"
-                       },
-                       {
-                           "filename":  "20261130000200_prime_media_admin_subadmin_worker_access.sql",
-                           "sha256":  "f598b81c59ce5bc670ff4ce6d5a28a619e118e512ab352d033a653aa33712ec6"
-                       },
-                       {
-                           "filename":  "20261130000300_prime_media_ollama_primary_defaults.sql",
-                           "sha256":  "2b81e6b09b20e281144658b399b544c810d63b4191f5a839ec960453bc1bca0a"
-                       },
-                       {
-                           "filename":  "20261201000100_prime_media_local_ai_worker_revocation_and_defaults_fix.sql",
-                           "sha256":  "c5cd7a16a37008aaa947832013d23083f357ba7c59aa4ca6e1cb05271b05ec1e"
-                       },
-                       {
-                           "filename":  "20261201000200_prime_media_two_mode_editorial_schedule_fix.sql",
-                           "sha256":  "1d40985c42ca0cf1c8e7885637b9fcd2e801aa592e2d0d78dc4aaff6a3deebd7"
-                       },
-                       {
-                           "filename":  "20261201000300_require_featured_image_for_publication.sql",
-                           "sha256":  "bfc1dbdeea1a9ae42d007ffcb48d47dfb2c884039be34d75c4643048c43ec910"
-                       },
-                       {
-                           "filename":  "20261202000100_prime_media_two_mode_automated_publication.sql",
-                           "sha256":  "051d28ed38626e16100dd66eaafef0cb9e5a5b2376b2c19eee9340cf116f84e0"
-                       },
-                       {
-                           "filename":  "20261202000200_prime_media_resumable_local_ai_queue.sql",
-                           "sha256":  "f47860fe336bc0fd026e518e56d36aa6b1762c90db35e8926b146eedc4502aa2"
-                       },
-                       {
-                           "filename":  "20261202000300_prime_media_final_editorial_interval.sql",
-                           "sha256":  "449aa435599f137eb30c1f559b2f8cb779f884fa9cdc05d33b7abc9ed0ae7411"
-                       },
-                       {
-                           "filename":  "20261202000400_prime_media_publication_readiness.sql",
-                           "sha256":  "b9dbdd9624c2ae2dd1062922dbb8475df663d388d7e2d09087c8b4ea4611de5d"
-                       },
-                       {
-                           "filename":  "20261202000500_prime_media_research_continuation.sql",
-                           "sha256":  "a52c090ec4b266196ecdd2a1746b2e41e834a6d11cc562db068ea5ed8e3bc480"
-                       },
-                       {
-                           "filename":  "20261202000600_prime_media_researched_editorial.sql",
-                           "sha256":  "0488994625dab2c2093227591f3e9e133aac9f7a99ecb0b168e5cc0b155e9645"
-                       },
-                       {
-                           "filename":  "20261202000700_prime_media_authorized_discovery.sql",
-                           "sha256":  "c92cb9b2a095515cfeb318e88f7763d324781c083037e98a98bf4ca5bf35657d"
-                       },
-                       {
-                           "filename":  "20261202000800_prime_media_scheduled_photo_discovery.sql",
-                           "sha256":  "e74da3d4be6d32b0f5272fddc0e82605049a27639f79ce26072896ae47fe2925"
-                       },
-                       {
-                           "filename":  "20261202000900_prime_media_structured_publisher_authorization.sql",
-                           "sha256":  "ac7868d6a07c6533a4281088c048a5d179a950f2a5836f3f1f9fd733e00690f4"
-                       },
-                       {
-                           "filename":  "20261202001000_prime_media_research_discovery_recovery.sql",
-                           "sha256":  "0f5d1b5c85fd3b74ea487c8985a1107407d1676eb435576ccacb12cb34e2c27a"
-                       },
-                       {
-                           "filename":  "20261203000100_prime_media_configurable_featured_image_policy.sql",
-                           "sha256":  "3b513aeddf70694994299071fd234dba9fc9af33aa07cf68f901c1c653cc7aa3"
-                       },
-                       {
-                           "filename":  "20261204000100_prime_media_policy_aware_featured_image_authorization.sql",
-                           "sha256":  "946358f9bdcb1842f88958d59c188508ed46074759bc84cd77e0926d2da03af3"
-                       },
-                       {
-                           "filename":  "20261204000200_prime_media_persistent_editorial_claim_reviews.sql",
-                           "sha256":  "70edc44a1e0b8e32ae8b5469a614ec4fb49e8b6596904c413c71392a744064da"
-                       },
-                       {
-                           "filename":  "20261204000300_prime_media_editorial_audit_events.sql",
-                           "sha256":  "71725884f4704c182a386ac249de3138be978543c7fb33c8cf6692a103e4bdd5"
-                       },
-                       {
-                           "filename":  "20261205000100_prime_media_optional_image_assessment.sql",
-                           "sha256":  "97dd01ed1e643b521406695bae0c96a391ba9aebce55970b73326580bc3c8edc"
-                       },
-                       {
-                           "filename":  "20261206000100_prime_media_editorial_revision_privilege_hardening.sql",
-                           "sha256":  "02926c35620e018934284b4c2f694c2ea717fcc260cdaf870090adbe041724d4"
-                       },
-                       {
-                           "filename":  "20261207000100_prime_media_editorial_integration.sql",
-                           "sha256":  "e36149f4fa9d78c4066db5a7507a775a4e093501d8deb3ca8e5c78eae42fb386"
-                       },
-                       {
-                           "filename":  "20261208000100_prime_media_granular_subadmin_permission_ceilings.sql",
-                           "sha256":  "4eb14a53a87615945d1f4477f72ad737ad6d8d67de11e6244ff40aa9f1994501"
-                       },
-                       {
-                           "filename":  "20261208000200_prime_media_staff_invitation_lifecycle.sql",
-                           "sha256":  "b25116ca315266c5564b7f2eef916f85b2fd24c77d7bd0c7586d7acb57051762"
-                       },
-                       {
-                           "filename":  "20261209000100_prime_media_staff_email_display_repair.sql",
-                           "sha256":  "b2bfed21f47869cbdb489ddefcc21f3393ca1066f683bdc2010c1a626ba63add"
-                       },
-                       {
-                           "filename":  "20261209000300_prime_media_staff_identity_and_publication_byline.sql",
-                           "sha256":  "bf20250380680449801aa4fe224e9290ffa88e5dacd3dcd7dec672d52b784ee6"
-                       },
-                       {
-                           "filename":  "20261209000400_prime_media_trusted_source_publication.sql",
-                           "sha256":  "d3bdbdf6d1da2a7bf327d6c13ab5b65fc59d24e973f8e04d8024f96b2f8941e2"
-                       },
-                       {
-                           "filename":  "20261209000500_prime_media_automation_authorization_compatibility.sql",
-                           "sha256":  "fad64470600e5c1233700f72e5350655f0fe45e30a94d9844256611ba971c3cc"
-                       },
-                       {
-                           "filename":  "20261209000600_prime_media_flexible_publication_readiness.sql",
-                           "sha256":  "5a445f3d64cff4805713a71b2d8b9f9179fa4e4ccac4b423161618af4709c218"
-                       },
-                       {
-                           "filename":  "20261210000100_prime_media_mandatory_featured_image.sql",
-                           "sha256":  "db8ea4f3a960ef403c3eb1d1c9109a560a6c364d389a2f35a47f4e864872f1e0"
-                       },
-                       {
-                           "filename":  "20261211000100_prime_media_local_ai_retry_and_worker_reliability.sql",
-                           "sha256":  "7dc43fe4b91cac52378da9bd3fee79fedec802544fbebdba24a5d591ede4feed"
-                       },
-                       {
-                           "filename":  "20261212000100_prime_media_image_management_authorization.sql",
-                           "sha256":  "784b0bd04e5a6f997966473f7939d50ad44c0155309a6833deb5618464b2c0f9"
-                       },
-                       {
-                           "filename":  "20261214000100_prime_media_historical_published_image_recovery.sql",
-                           "sha256":  "6718b2d098311fb5d0842b75456d201b003efc4db73624b0dad510ae197c75b4"
-                       },
-                       {
-                           "filename":  "20261214000200_prime_media_historical_image_recovery_bulk.sql",
-                           "sha256":  "c6ed906401309eb6ab2d36b8fb58f1aa18881c1ab981743d0480b22de78a9d8a"
-                       },
-                       {
-                           "filename":  "20261214000300_prime_media_historical_image_recovery_view_security.sql",
-                           "sha256":  "414d3af2ead7dc0b7f3d937937fffa544c675510fb58d37c3108926887f9635a"
-                       },
-                       {
-                           "filename":  "20261214000400_prime_media_editorial_revisions_visibility_official_replies.sql",
-                           "sha256":  "84dcd8450e5025e07f8ed93854b66ce29290fd10dc2654d41572e90597f244ef"
-                       },
-                       {
-                           "filename":  "20261214000500_prime_media_public_visibility_function_permission.sql",
-                           "sha256":  "40b476b27c92585cceef8f137a0bdcd8af2728a6a3f2f92b60121f33802be502"
-                       },
-                       {
-                           "filename":  "20261214000600_prime_media_trusted_publication_no_public_source_urls.sql",
-                           "sha256":  "9cdcba8ab31afa0138e61c9beb98d3140f2833169f21c5eb5b24fe68da5db203"
-                       },
-                       {
-                           "filename":  "20261215000100_prime_media_historical_image_recovery_automation.sql",
-                           "sha256":  "74f9bf78f224f674681e41e963efe930c20389c86d717328b5d323bf67e016ea"
-                       },
-                       {
-                           "filename":  "20261215000200_prime_media_historical_image_provider_safety.sql",
-                           "sha256":  "a7fc5d3e53e2a3a59bd54083061ed42f09a194dce19b7ffebf0aec77533ef9f4"
-                       },
-                       {
-                           "filename":  "20261215000300_prime_media_historical_image_candidate_integrity.sql",
-                           "sha256":  "07bf1861ac83ff1c972ef19ed284c38830e7a8778d410c348fd930b19d755936"
-                       }
-                   ]
+  "project_ref": "lmvvilcrnbjezzltgegz",
+  "status": "82 active source migrations. The 20 December 2026 production migration history is reconciled, including the already-applied strict-gate corrective migration. Older production history has not been fully reconciled. Do NOT replay the migration directory or use an unconditional db push against production.",
+  "migration_count": 82,
+  "migrations": [
+    {
+      "filename": "20261126000100_private_reader_chat.sql",
+      "sha256": "279dce49aad16edc3f96273410b194b0f28f6c1437873f9fb02e3f4a83e77c82"
+    },
+    {
+      "filename": "20261126000200_private_chat_subject_validation.sql",
+      "sha256": "9472b4034e026d13ebfe20b65a52add847cf256ee1cc5a294dbaf48f154a502b"
+    },
+    {
+      "filename": "20261126000300_newsroom_publishing_mode.sql",
+      "sha256": "0d8d90f850fb28cfe086b29e98d305121611f2f5e4d0226f65d12fcd87266d62"
+    },
+    {
+      "filename": "20261127000100_newsroom_scheduled_rss_fetch.sql",
+      "sha256": "396afbae13024b9d32d87eeb715e1892ce5e65803fa7b0fe3a81ecdc17b9149f"
+    },
+    {
+      "filename": "20261127000200_newsroom_verified_media_optional_metadata.sql",
+      "sha256": "84a11cb39aa145cf2d70d94a788e2165d69ae2018fa967f744bab592b61963c1"
+    },
+    {
+      "filename": "20261127000300_newsroom_automated_preparation.sql",
+      "sha256": "5c209edbc2503f8791a1e51f246951af1406c2dca26c6ecc2917d0b6ffa08667"
+    },
+    {
+      "filename": "20261127000400_newsroom_editorial_queue_tracking.sql",
+      "sha256": "e8e65e2a244447a0ce0e95158feb1d5efdb94b0ecb2de880e1dee46a71e8bbf0"
+    },
+    {
+      "filename": "20261127000500_editorial_preparation_independent_of_rss.sql",
+      "sha256": "d7edff1edd1ebb97f1d606a27e23c3c80c86d796ab9fa9882cf694ce414d7240"
+    },
+    {
+      "filename": "20261127000600_newsroom_run_log_admin_read.sql",
+      "sha256": "5f5522fef2be5be20e53f32be9de5d4078075458a67d4fc1ce8693763a3aabff"
+    },
+    {
+      "filename": "20261127000700_guard_scheduled_publication_integrity.sql",
+      "sha256": "6159ef2dc30cf8c1b7b393ac53899a057cbb3898302de9cde75e70301b5f0507"
+    },
+    {
+      "filename": "20261127000800_newsroom_scheduler_heartbeat.sql",
+      "sha256": "cc957ebd74a400cc38d9d5ed314a8503991c4434de80417493ddc6ce678bc2df"
+    },
+    {
+      "filename": "20261128000100_grant_newsroom_queue_update.sql",
+      "sha256": "4746a55ca52b9206668a119c18859ed507b081fec13ee34f9a1bbb6457731efc"
+    },
+    {
+      "filename": "20261130000100_prime_media_distributed_local_ai_workers.sql",
+      "sha256": "fe8148bf6a0b42213f8cb05b0552ba0fdd4efb8318b34e24af94720ee1f92512"
+    },
+    {
+      "filename": "20261130000200_prime_media_admin_subadmin_worker_access.sql",
+      "sha256": "f5fd325769d1b39780990d2cd1bddd1aa057ba45f7ddbbabc236699f08993404"
+    },
+    {
+      "filename": "20261130000300_prime_media_ollama_primary_defaults.sql",
+      "sha256": "ea7c05d8b1881253f8f7675c3007bc812a926ed48abe3f394ca14affb4d6fbae"
+    },
+    {
+      "filename": "20261201000100_prime_media_local_ai_worker_revocation_and_defaults_fix.sql",
+      "sha256": "05e499900a93f6412c7c4778ed5285fbda2d863eca89023cf1676e5798773a2d"
+    },
+    {
+      "filename": "20261201000200_prime_media_two_mode_editorial_schedule_fix.sql",
+      "sha256": "5deba59afa639c0854df687c9017ccdbe1bd5dbd985c20b133bce9e503b0f186"
+    },
+    {
+      "filename": "20261201000300_require_featured_image_for_publication.sql",
+      "sha256": "76fc29fdc0e2d518bf451289f03eb1ff348d6dbaff081bf1d10b763f11c8fa2c"
+    },
+    {
+      "filename": "20261202000100_prime_media_two_mode_automated_publication.sql",
+      "sha256": "5548316b8310464ec4f682393ed7257e5f86427ae6958eb408d480d945c8dda0"
+    },
+    {
+      "filename": "20261202000200_prime_media_resumable_local_ai_queue.sql",
+      "sha256": "cb29fbac7df3ce2fba2f444a721a3b8a2f9d9eec9b72059b20162487b9779b82"
+    },
+    {
+      "filename": "20261202000300_prime_media_final_editorial_interval.sql",
+      "sha256": "656279bb835135ba4d77bd0c1cb905e8f1f900c220d3f4bb0d84b139dd7f8c22"
+    },
+    {
+      "filename": "20261202000400_prime_media_publication_readiness.sql",
+      "sha256": "398f917f6cbf48a87a5b356a59ca14e8caf0317eb577c846e26f3d48695eb39c"
+    },
+    {
+      "filename": "20261202000500_prime_media_research_continuation.sql",
+      "sha256": "ff605a52a0c63548f79af23aec34b40a845d4feb4814d4ca093f0dd4d8041e8a"
+    },
+    {
+      "filename": "20261202000600_prime_media_researched_editorial.sql",
+      "sha256": "e34cae494da60be40003a2e38fd671b73539ea92c05e2d58244d229400ca4201"
+    },
+    {
+      "filename": "20261202000700_prime_media_authorized_discovery.sql",
+      "sha256": "7be3a8ae10593abb042ce5b9fbf066a01f1428bbf8809bb147863ee906ec6fa8"
+    },
+    {
+      "filename": "20261202000800_prime_media_scheduled_photo_discovery.sql",
+      "sha256": "f1aa7dc20a1dc8c4331e1842462f733e5c52e394af426215dca347b89c3a50cd"
+    },
+    {
+      "filename": "20261202000900_prime_media_structured_publisher_authorization.sql",
+      "sha256": "b98527092e32bfeddecbe222d5890d9cef145b09e4a22f476a193a1fddb244aa"
+    },
+    {
+      "filename": "20261202001000_prime_media_research_discovery_recovery.sql",
+      "sha256": "8c4bd4b74be2f95d6901b7495d0efee3b213ebb8137049941de59ce7f484b9b8"
+    },
+    {
+      "filename": "20261203000100_prime_media_configurable_featured_image_policy.sql",
+      "sha256": "2717ccf4063a7383f61dcd7745ad5a6ec4b30daab88db48f20e0f9967661accf"
+    },
+    {
+      "filename": "20261204000100_prime_media_policy_aware_featured_image_authorization.sql",
+      "sha256": "7592fbfacd237597becb9d2d9045e94c54d0047a392817cb64c61ceeb4131ba4"
+    },
+    {
+      "filename": "20261204000200_prime_media_persistent_editorial_claim_reviews.sql",
+      "sha256": "13b6a03c2599326a5df5fa658dfc435e0a5120d1eeeeed973236067bf3dcf1ca"
+    },
+    {
+      "filename": "20261204000300_prime_media_editorial_audit_events.sql",
+      "sha256": "6ba0f9b42a75b83ae37bbbb28865ba3847b71f8c6e6381e312feb82198ba9b87"
+    },
+    {
+      "filename": "20261205000100_prime_media_optional_image_assessment.sql",
+      "sha256": "486e3ec138738dfe97be026c116dc4797ef0038852b054526cb63e47e6039598"
+    },
+    {
+      "filename": "20261206000100_prime_media_editorial_revision_privilege_hardening.sql",
+      "sha256": "4e509126c0e6c7dad12aebd75ffb47267b2cf56195e8de3e119182677bcd669b"
+    },
+    {
+      "filename": "20261207000100_prime_media_editorial_integration.sql",
+      "sha256": "6abb153f0c55f338ac5792a80dba0a77cb1bfc1676fe8e3e8c42217d3ee44be9"
+    },
+    {
+      "filename": "20261208000100_prime_media_granular_subadmin_permission_ceilings.sql",
+      "sha256": "9c2d56e1839b09b7273660dc707f1f8992f6ad7d9821e9856455363cf30bc763"
+    },
+    {
+      "filename": "20261208000200_prime_media_staff_invitation_lifecycle.sql",
+      "sha256": "06dffcd08a22dca8870061ac4978b078f224f06fd19113b01d5fe2dd8396454a"
+    },
+    {
+      "filename": "20261209000100_prime_media_staff_email_display_repair.sql",
+      "sha256": "28c29f0deee4cf638920a564fe4f72c76beca6fbf2b56331d405e8fcdb06fbb7"
+    },
+    {
+      "filename": "20261209000300_prime_media_staff_identity_and_publication_byline.sql",
+      "sha256": "65bd2f1d6726419a84a559571260d5d4219fce0b7a1005b407b617c5b76ed2e5"
+    },
+    {
+      "filename": "20261209000400_prime_media_trusted_source_publication.sql",
+      "sha256": "808fffb93cf5ed2ed26716533dd2a6779ad1e01c24b7dd026ce1b34d7ffc86ed"
+    },
+    {
+      "filename": "20261209000500_prime_media_automation_authorization_compatibility.sql",
+      "sha256": "633ae27aad93810021106d06ded7d46c80ef096cf37754fa5adaa86488808bb7"
+    },
+    {
+      "filename": "20261209000600_prime_media_flexible_publication_readiness.sql",
+      "sha256": "4b904257ecac830a9a01b0c5302b9b310b50bc43ff2698c85fbf637f8e2c1889"
+    },
+    {
+      "filename": "20261210000100_prime_media_mandatory_featured_image.sql",
+      "sha256": "7ec4a848c236aef59fdb8bb2a3c621c41f72751339cadb857612e858cb7a8b4e"
+    },
+    {
+      "filename": "20261211000100_prime_media_local_ai_retry_and_worker_reliability.sql",
+      "sha256": "7a06a0ad313ca1857eb340eab1cc849b6725768bc16f97990e6d940e3333678a"
+    },
+    {
+      "filename": "20261212000100_prime_media_image_management_authorization.sql",
+      "sha256": "4b9b3392b343361b543b18eff1f83951c824385dfadfc8a290a321edfa1760ac"
+    },
+    {
+      "filename": "20261214000100_prime_media_historical_published_image_recovery.sql",
+      "sha256": "b5b996794af16646bc12bc574f9e23798a4ee72fb2d55620e5542fca1f111032"
+    },
+    {
+      "filename": "20261214000200_prime_media_historical_image_recovery_bulk.sql",
+      "sha256": "19e4a4563c55b4740ce63f39870f3fb2c9840628723fa37ecca65f73647c4e53"
+    },
+    {
+      "filename": "20261214000300_prime_media_historical_image_recovery_view_security.sql",
+      "sha256": "8bb1a22d91e6b24589c68a0b4d7fec3ce12a07f3812e619acdd12d66d2e85152"
+    },
+    {
+      "filename": "20261214000400_prime_media_editorial_revisions_visibility_official_replies.sql",
+      "sha256": "0214aaa94d74f7de327c6892303af8843e8fcb1d4e2451feedf8d6feb77ca455"
+    },
+    {
+      "filename": "20261214000500_prime_media_public_visibility_function_permission.sql",
+      "sha256": "5f1a75f58f2f7daa6411cbcb8d2c55afbc1e0b73dc86a7c5227c5c77d5582f29"
+    },
+    {
+      "filename": "20261214000600_prime_media_trusted_publication_no_public_source_urls.sql",
+      "sha256": "89336b0bc05e7110271ba55dd98cb1822b84967dd8d775b3fc3de95c7e5e7f41"
+    },
+    {
+      "filename": "20261215000100_prime_media_historical_image_recovery_automation.sql",
+      "sha256": "aaaba9559fa92d7587672d3d48a88c55f84e7f53cf7160c1f00d915f5ecd1198"
+    },
+    {
+      "filename": "20261215000200_prime_media_historical_image_provider_safety.sql",
+      "sha256": "ef685ff6e2c63e0b1b6a204589242479d6dffe93baa6476afcfaa366aef58335"
+    },
+    {
+      "filename": "20261215000300_prime_media_historical_image_candidate_integrity.sql",
+      "sha256": "9f18584e4c554cebd392a625f817ba81161ed5fdee73e155b309ade3cd5846b5"
+    },
+    {
+      "filename": "20261219064844_prime_media_optional_manual_image_credit.sql",
+      "sha256": "243ad01864abf7e211cdcca0b1cd38b420d2c238f498bddcdb99aea6ee8a9ebb"
+    },
+    {
+      "filename": "20261220024633_strict_auto_publication_research_handoff.sql",
+      "sha256": "2e4dbdf88b702b5c3001549bed8c7f75ae23efb3883c931c4f432bc9358abc1b"
+    },
+    {
+      "filename": "20261220030956_repair_auto_publication_stage_order_and_draft_validation.sql",
+      "sha256": "90bb0fb5f82fb85fe3ed31a1713f17967c70e450e838a1cd1910b7d45fe3d4bb"
+    },
+    {
+      "filename": "20261220143216_align_manual_review_with_publication_word_minimum.sql",
+      "sha256": "37789483f64d0f443eb6f37e21d3c52218ba812b40da75f88b988ea5c9b7b1ec"
+    },
+    {
+      "filename": "20261220145659_enforce_internal_public_news_only.sql",
+      "sha256": "4815fdd82f822963ca1fa680ea0ca4c156c218581b7c01e6d512c14cec49ef6c"
+    },
+    {
+      "filename": "20261220154849_enable_attributed_blog_publication.sql",
+      "sha256": "872fa568d3fcd72826e7a1d9f53b4eed10631c1161f6e16efd721e06c0a65f25"
+    },
+    {
+      "filename": "20261220155011_blog_text_only_public_visibility.sql",
+      "sha256": "0b1377877efb4192b772d39099e7ee1df0d5498eb107bf629a968eef7a073ce4"
+    },
+    {
+      "filename": "20261220160959_require_fetched_photo_and_enrich_blog.sql",
+      "sha256": "6da95a1ae69dbbbe5b8850d0ec0e4b598cc7d78555fabeb7dc62e27843a8fa1c"
+    },
+    {
+      "filename": "20261220161252_include_full_text_blog_handoff_and_keep_photo_required.sql",
+      "sha256": "67b2aa0ebe56d99e3e6a332121f5728780c356babc1c7759394f47805507ddb2"
+    },
+    {
+      "filename": "20261220161700_require_full_article_context_and_complete_original_blog_body.sql",
+      "sha256": "b72ccde9ee5236449b220e5a1a863a561fd1074a3495b93fa95f8dea6b39116d"
+    },
+    {
+      "filename": "20261220161738_fix_full_article_evidence_gate_alias.sql",
+      "sha256": "f35ae5b97f6aa0d41c322c8c17192bfc57d77e59b2aad64a6f97488a8a1a4a98"
+    },
+    {
+      "filename": "20261220161749_restore_approved_full_article_to_auto_blog_queue.sql",
+      "sha256": "21ad8dfc20ee49c17717a2f0defe282c852e87da1a106254ad54982c91d96d87"
+    },
+    {
+      "filename": "20261220162430_prepare_ecuador_full_article_blog_candidate.sql",
+      "sha256": "2535cc8cb9de972fc58aba1e8a2bbf0d62a2cdcfec498922fe7eefbbbf00fc0a"
+    },
+    {
+      "filename": "20261220165039_prime_media_enforce_two_independent_publishers_300_words.sql",
+      "sha256": "31ee7f0ad2f7b95582cb1c32a431bb1f2a2f0e0c8fb4f534ce2c2a3a9dce3343"
+    },
+    {
+      "filename": "20261220165402_disable_primary_only_auto_blog_candidate_lane.sql",
+      "sha256": "3840d9cae5b2258f236d3b1346ebf5f090baccbc97fd7aa5dcb6f021fb6c1d3d"
+    },
+    {
+      "filename": "20261220165716_enforce_300_word_original_research_drafts.sql",
+      "sha256": "7badacf7655e3ba467405961ca217298a1ecf34707bfb8704fa9b0157f96b56b"
+    },
+    {
+      "filename": "20261220170657_tighten_public_reader_engagement_policies.sql",
+      "sha256": "79a355e3e4412429d531655296d8e862c7f18381c3f1e4874355aa2f685f04ab"
+    },
+    {
+      "filename": "20261220170727_restrict_anonymous_article_view_tracking_to_public_articles.sql",
+      "sha256": "8207e5c0555e512e10266b70360e7efd5f8f9b8e58fe5066ed4dbd51aa09fefa"
+    },
+    {
+      "filename": "20261220170737_normalize_article_view_visibility_guard.sql",
+      "sha256": "d544b22281037584e33b1d8d96157b6632de093ab79e0616fe652637f667650f"
+    },
+    {
+      "filename": "20261220170807_remove_legacy_reader_policy_bypasses.sql",
+      "sha256": "4068755c17e04ccf8ef6bb8a5202d426f520df217f35ccc01802bd165002fb74"
+    },
+    {
+      "filename": "20261220171315_enforce_manual_and_automatic_article_image_quality_gates.sql",
+      "sha256": "94211e720fd3c642f07d430581f8c04a5c1f6754b042e9ea81775f807f5b8d1f"
+    },
+    {
+      "filename": "20261220171459_enforce_publication_trigger_300_words_and_verified_media.sql",
+      "sha256": "016347728c9acd9d407fca9933ce730600639bd2a879e958258fbfbd03e957fc"
+    },
+    {
+      "filename": "20261220171621_sync_legacy_featured_image_from_verified_hero.sql",
+      "sha256": "06b3c6a61acf0bbf5d7c311aabf651b03a9bc10f96731d7304c14b6fd8d4cb62"
+    },
+    {
+      "filename": "20261220173432_prime_media_command_managed_publisher_rights_production.sql",
+      "sha256": "e7ed4d8515a2f6c42eb3e8e3de033a80edaec3cc61f63e7e78f6e47b246204c6"
+    },
+    {
+      "filename": "20261220173452_prime_media_enforce_command_rights_in_research_and_media_gates.sql",
+      "sha256": "8be73b173cd30fa4b9aa9cdcc85b6e9e09fc87a96b467dc92266dd35997015c6"
+    },
+    {
+      "filename": "20261220175218_prime_media_separate_automated_and_human_article_workflows.sql",
+      "sha256": "f2be617da72573231c5181a0658201f43cb3273db8eda6781a7a9dfcfdd49e37"
+    },
+    {
+      "filename": "20261220192918_prime_media_owner_research_primary_source_automation.sql",
+      "sha256": "ffdec0a4602920cc0f15370cda0b26047f85d1f76b6ff707b37fe8caf9d1d227"
+    },
+    {
+      "filename": "20261220193425_restore_strict_publication_and_active_research_permissions.sql",
+      "sha256": "cc7b715d1bdb983f6d24b5420adf5d5de8ececf20d410c9ffd19193ec7eb4e80"
+    }
+  ]
 }

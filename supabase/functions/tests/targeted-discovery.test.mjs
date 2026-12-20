@@ -7,10 +7,10 @@ const original='https://original.example/news/1'
 const event=Date.parse('2026-12-18T10:00:00Z')
 const auth=(id,host,extra={})=>({id,source_homepage:'https://'+host,source_type:'rss',enabled:true,usage_permission:'approved',rights_status:'approved',rights_reference:'https://'+host+'/rights',full_text_research_allowed:true,...extra})
 const sources=[auth('a','www.alpha.example'),auth('b','beta.example'),auth('same','news.original.example'),auth('no','restricted.example',{full_text_research_allowed:false}),auth('disabled','disabled.example',{enabled:false}),auth('revoked','revoked.example',{rights_status:'revoked'}),auth('missing','missing.example',{rights_reference:null})]
-const hosts=['alpha.example','beta.example']
+const hosts=['alpha.example','beta.example','restricted.example','missing.example']
 const lead=(host,path='1',extra={})=>({url:'https://'+host+'/news/'+path,title,published_date:'2026-12-18',content:'untrusted provider text',...extra})
-test('only approved authorized alternate hosts searched',()=>assert.deepEqual(tavilySearchHosts(sources,original,'original'),hosts))
-test('covered full-text publisher is excluded, RSS-only publisher remains',()=>assert.deepEqual(tavilySearchHosts(sources,original,'original',[{evidence_type:'authorized_article_text',url:'https://www.alpha.example/news/1'},{evidence_type:'approved_rss_excerpt',url:'https://beta.example/news/2'}]),['beta.example']))
+test('all enabled approved alternate hosts searched as metadata leads',()=>assert.deepEqual(tavilySearchHosts(sources,original,'original'),hosts))
+test('covered publishers are excluded and unmatched approved metadata hosts remain',()=>assert.deepEqual(tavilySearchHosts(sources,original,'original',[{evidence_type:'authorized_article_text',url:'https://www.alpha.example/news/1'},{evidence_type:'approved_rss_excerpt',url:'https://beta.example/news/2'}]),['restricted.example','missing.example']))
 test('search is single basic request with targeted hosts and no raw content',()=>{const r=tavilySearchRequest(title,'Context from the original',hosts,event,event+86400000);assert.deepEqual(r.include_domains,hosts);assert.equal(r.search_depth,'basic');assert.equal(r.auto_parameters,false);assert.equal(r.include_raw_content,false);assert.equal(r.include_published_date,true)})
 test('empty registry prevents a broad paid search',()=>assert.equal(tavilySearchRequest(title,'',[],event,event+86400000),null))
 test('unregistered and subdomain matches are rejected',()=>assert.deepEqual(tavilyPublisherLeads([lead('third.example'),lead('news.alpha.example')],hosts,title,original,event),[]))
