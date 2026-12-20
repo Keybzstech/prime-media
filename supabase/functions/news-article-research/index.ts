@@ -6,7 +6,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { parseHTML } from 'npm:linkedom@0.18.12'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
-import { discoveryQuery, filterDiscoveryLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed } from '../_shared/freeResearch.mjs'
+import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed } from '../_shared/freeResearch.mjs'
 
 import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount } from '../_shared/researchEligibility.mjs'
 import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT } from '../_shared/fullArticleExtraction.mjs'
@@ -536,56 +536,32 @@ async function discoveryEvidence(db: ReturnType<typeof createClient<any>>, item:
   return accepted
 }
 // Search summaries are attributed leads, not verified facts or permission to reuse full text.
-async function tavilyResearch(item: Row, originalHost: string, existing: ResearchSource[], limitations: string[]): Promise<ResearchSource[]> {
+async function tavilyResearch(db: ReturnType<typeof createClient<any>>, item: Row, existing: ResearchSource[], limitations: string[]): Promise<ReturnType<typeof filterDiscoveryLeads>> {
   const key = Deno.env.get('TAVILY_API_KEY')?.trim()
   if (!key) { limitations.push('Tavily search unavailable: secret not configured.'); return [] }
-  const headline = textOf(item.title, 350)
-  const excerpt = textOf(item.source_excerpt, 220)
-  // Add a short excerpt fragment to distinguish stories sharing broad headlines.
-  const query = [headline, excerpt].filter(Boolean).join(' ').slice(0, 520)
-  const terms = words(`${headline} ${excerpt}`).slice(0, 18)
-  if (terms.length < 3) return []
-  const seen = new Set([publisherKey(originalHost), ...existing.map(x => publisherKey(x.domain))])
-  const accepted: ResearchSource[] = []
   try {
-    const res = await fetch('https://api.tavily.com/search', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, search_depth: 'basic', topic: 'general', max_results: 10,
-        include_answer: false, include_raw_content: false, include_images: false, auto_parameters: false,
-        exclude_domains: [originalHost] })
-    })
-    if (!res.ok) { limitations.push(`Tavily search returned HTTP ${res.status}.`); return [] }
-    const data = JSON.parse(await readLimited(res, 500000)) as Row
-    if (!Array.isArray(data.results)) throw new Error('Invalid search response')
-    for (const raw of data.results.slice(0, 10)) {
-      if (!raw || typeof raw !== 'object') continue
-      const url = permittedUrl(raw.url)
-      if (!url) continue
-      const domain = publisherKey(hostKey(url))
-      if ([...seen].some(d => domain === d || domain.endsWith('.' + d) || d.endsWith('.' + domain))) continue
-      const title = textOf(raw.title, 350)
-      const text = textOf(raw.content, 1500)
-      const fit = relevance(title, text, terms)
-      const titleFit = relevance(title, '', terms)
-      if (typeof raw.score !== 'number' || raw.score < 0.55 || fit.matched.length < 3 || titleFit.matched.length < 2 || fit.score < 0.45 || text.split(/\s+/).length < 25) continue
-      // Exclude near-duplicate summaries; domain diversity alone is not independence.
-      const tokens = new Set(words(text))
-      if ([...existing, ...accepted].some(other => {
-        const prior = new Set(words(other.text)); const overlap = [...tokens].filter(x => prior.has(x)).length
-        return overlap / Math.max(1, Math.min(tokens.size, prior.size)) > 0.85
-      })) continue
-      const published = textOf(raw.published_date, 80)
-      const storyDate = Date.parse(String(item.source_published_at || ''))
-      const resultDate = Date.parse(published)
-      if (Number.isFinite(storyDate) && Number.isFinite(resultDate) && Math.abs(storyDate - resultDate) > 14 * 86400000) continue
-      seen.add(domain)
-      accepted.push({ publisher: domain, domain, title, url: url.toString(), published_at: published,
-        evidence_type: 'tavily_search_summary', text, matching_terms: fit.matched })
-      if (accepted.length >= 5) break
+    const {data,error}=await db.from('newsroom_news_sources').select('id,enabled,usage_permission,source_type,source_homepage,full_text_research_allowed,rights_reference,rights_status,research_priority').eq('enabled',true).eq('usage_permission','approved').eq('source_type','rss').neq('rights_status','revoked').order('research_priority',{ascending:true}).order('id').limit(200)
+    if(error) { limitations.push('Tavily search skipped: approved publisher registry lookup failed.'); return [] }
+    const original=String(item.original_url || '')
+    const eventTime=Date.parse(String(item.source_published_at || ''))
+    const hosts=tavilySearchHosts(data || [],original,item.source_id,existing)
+    const request=tavilySearchRequest(item.title,item.source_excerpt,hosts)
+    if(!request || !Number.isFinite(eventTime)) {
+      limitations.push('Tavily search skipped: dated headline and alternate authorized publisher are required.')
+      return []
     }
-    limitations.push(`Tavily: ${data.results.length} search results, ${accepted.length} matching new domains. Search summaries and event dates require manual source verification.`)
-    return accepted
+    // One basic request only; no automatic upgrades, paid extraction, or search summaries in evidence.
+    const res=await fetch('https://api.tavily.com/search',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+      headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},
+      body:JSON.stringify(request)
+    })
+    if(!res.ok){ limitations.push(`Tavily search returned HTTP ${res.status}.`); return [] }
+    const dataResult=JSON.parse(await readLimited(res,500000)) as Row
+    if(!Array.isArray(dataResult.results))throw new Error('Invalid search response')
+    const leads=tavilyPublisherLeads(dataResult.results,hosts,String(item.title || ''),original,eventTime)
+    limitations.push(`Tavily targeted discovery: ${hosts.length} authorized alternate host(s), ${dataResult.results.length} search results, ${leads.length} matching metadata leads. Search snippets are not evidence.`)
+    return leads
   } catch {
     limitations.push('Tavily search unavailable: request or response processing failed. RSS results retained.')
     return []
@@ -652,7 +628,7 @@ Deno.serve(async req => {
       : { data: null, error: null }
     if (sourceError) throw sourceError
     if (!source || !approvedResearchPublisher(source)) return reply(origin, 403, { error: 'Source must remain approved and enabled' })
-    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'24-independent-discovery-recovery',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
+    if (!sourceResearchUrlAllowed(original.href)) return reply(origin,200,{ok:true,research_ready:false,function_version:'25-authorized-targeted-discovery',mode:'source_policy_hold',research_summary:{gate:'held',independent_source_count:0,evidence_word_count:0},research_pack:'',cleaned:'',words:0,sources:[],discovery_leads:[],limitations:['This source item is commentary, sponsored content or another unsupported publication type; manual review required.'],original_url:original.href,evidence_count:0})
     const approvedPrimary = Boolean(source?.enabled && source.usage_permission === 'approved' && canExtractResearchText(source))
     const homepage = permittedUrl(source?.source_homepage)
     if (approvedPrimary && homepage && hostKey(original) === hostKey(homepage)) {
@@ -691,14 +667,12 @@ Deno.serve(async req => {
       independent = [...independent, ...await discoveryEvidence(db,item,discoveryLeads,limitations)]
     }
     let webCount = 0
-    let web: ResearchSource[] = []
     if (payload.allow_paid_research === true && payload.free_only !== true && (!scheduled || Deno.env.get('PRIME_MEDIA_SCHEDULED_WEB_RESEARCH') === 'true') && !rssEvidenceReady(independent, original.toString())) {
-      web = await tavilyResearch(item, hostKey(original), independent, limitations)
-      webCount = web.length
-      // Search summaries remain discovery leads. Undated leads require a dated publisher page.
-      const datedLeads = filterDiscoveryLeads(web.map(x => ({...x, provider: 'tavily'})), String(item.title || ''), original.toString(), Date.parse(String(item.source_published_at || '')))
-      discoveryLeads = [...discoveryLeads, ...datedLeads].slice(0,12)
-      independent = [...independent, ...await discoveryEvidence(db, item, datedLeads, limitations)]
+      const targetedLeads = await tavilyResearch(db,item,independent,limitations)
+      webCount = targetedLeads.length
+      // Provider leads are metadata only. A dated, relevant, independently owned publisher article must pass extraction.
+      discoveryLeads = [...targetedLeads, ...discoveryLeads].slice(0,12)
+      independent = [...independent, ...await discoveryEvidence(db,item,targetedLeads,limitations)]
     }
     const ids = [...new Set(independent.map(x => x.source_id).filter(Boolean))]
     const registry = ids.length ? await db.from('newsroom_news_sources').select('id,enabled,usage_permission,source_type,source_homepage,full_text_research_allowed,rights_reference,rights_status').in('id', ids) : { data: [], error: null }
@@ -743,7 +717,7 @@ Deno.serve(async req => {
       publisher_domains: publisherDomains,
       mode: primary ? 'authorized_original_article' : webCount ? 'tavily_web_research' : independent.length ? 'independent_rss_research' : 'insufficient_research',
       web_match_count: webCount,
-      function_version: '24-independent-discovery-recovery',
+      function_version: '25-authorized-targeted-discovery',
       cleaned: pack,
       research_pack: pack,
       words: totalWords,
@@ -763,5 +737,6 @@ Deno.serve(async req => {
     return reply(origin, 422, { ok: false, error: message })
   }
 })
+
 
 

@@ -21,6 +21,47 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
  }
  return out;
 }
+// A paid/basic search should look for sources that can actually supply authorized
+// evidence, rather than spend credits on unrelated or restricted sites.
+export function tavilySearchHosts(sources, original, originalSourceId, existing=[]) {
+ const orig=safeUrl(original); if(!orig)return [];
+ const covered=new Set((existing||[]).filter(s=>s.evidence_type==='authorized_article_text').map(s=>safeUrl(s.url)).filter(Boolean).map(domain));
+ const hosts=[];
+ for(const s of sources||[]) {
+  const u=safeUrl(s.source_homepage);
+  if(!u || s.id===originalSourceId || s.source_type!=='rss' || !canExtractResearchText(s) || domain(u)===domain(orig) || covered.has(domain(u)))continue;
+  const host=u.hostname.toLowerCase().replace(/^www\./,'');
+  if(!hosts.includes(host))hosts.push(host);
+  if(hosts.length>=30)break;
+ }
+ return hosts;
+}
+export function tavilySearchRequest(title, excerpt, hosts) {
+ const headline=plainText(title).slice(0,260);
+ if(terms(headline).length<2 || !Array.isArray(hosts) || hosts.length===0)return null;
+ // Basic search is optimized for focused queries. Use context only for short titles.
+ const context=terms(headline).length<=5?plainText(excerpt).slice(0,120):'';
+ return {query:[headline,context].filter(Boolean).join(' '),search_depth:'basic',topic:'general',max_results:12,
+  include_domains:hosts,include_published_date:true,include_answer:false,include_raw_content:false,include_images:false,auto_parameters:false};
+}
+// Only title, direct URL, provider date and provider identity survive discovery.
+// A provider summary is never stored or used to satisfy the evidence gate.
+export function tavilyPublisherLeads(results, hosts, title, original, eventTime) {
+ const allowed=new Set(hosts),grouped=new Map(),seen=new Set();
+ for(const r of Array.isArray(results)?results:[]) {
+  const u=safeUrl(r?.url);
+  if(!u || !sourceResearchUrlAllowed(u.href) || !allowed.has(u.hostname.toLowerCase().replace(/^www\./,'')) || seen.has(u.href))continue;
+  const selected=filterDiscoveryLeads([{provider:'tavily',title:r.title,url:u.href,published_at:r.published_date}],title,original,eventTime);
+  if(!selected.length)continue;
+  seen.add(u.href);
+  const publisher=domain(u);
+  if(!grouped.has(publisher))grouped.set(publisher,[]);
+  if(grouped.get(publisher).length<2)grouped.get(publisher).push(selected[0]);
+ }
+ // Round-robin lets a second publisher compete before a first publisher's second result.
+ const groups=[...grouped.values()];
+ return [...groups.map(g=>g[0]),...groups.filter(g=>g.length>1).map(g=>g[1])].slice(0,12);
+}
 // Short summaries are permissible leads ONLY for a publisher whose full-text extraction
 // has already been explicitly authorized. They must not count as source evidence.
 export function mayExamineArticleCandidate(source, excerpt) {
@@ -118,5 +159,6 @@ export function structuredPublicationDate(scripts, pageUrl) {
  }
  dates.sort((a,b)=>a.priority-b.priority);return dates[0]?.date || '';
 }
+
 
 
