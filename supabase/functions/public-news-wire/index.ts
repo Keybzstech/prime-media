@@ -1,8 +1,9 @@
+import { cleanFeedText } from '../_shared/feedText.mjs'
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 function allowedOrigins(): string[] {
-  const local = ['https://prime-media-c8eefc.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
+  const local = ['https://the-prime-media.netlify.app', 'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
   const configured = [
     ...(Deno.env.get('NEWSROOM_PUBLIC_ORIGIN') || '').split(','),
     ...(Deno.env.get('NEWSROOM_ADMIN_ORIGIN') || '').split(',')
@@ -87,7 +88,7 @@ Deno.serve(async request => {
     const items: Array<{ title: string; source: string; url: string; published_at: string | null; fetched_at: string | null }> = []
     const seen = new Set<string>()
     for (const row of queue || []) {
-      const title = typeof row.title === 'string' ? row.title.replace(/\s+/g, ' ').trim().slice(0, 240) : ''
+      const title = typeof row.title === 'string' ? cleanFeedText(row.title, 240) : ''
       const url = safePublicHttps(row.original_url)
       const registry = sourceNames.get(row.source_id)
       const source = String(registry?.name || '').trim().slice(0, 120)
@@ -113,4 +114,3 @@ Deno.serve(async request => {
     return reply(origin, 502, { error: 'Live headlines are temporarily unavailable.' })
   }
 })
-

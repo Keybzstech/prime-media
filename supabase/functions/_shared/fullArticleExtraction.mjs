@@ -91,5 +91,3 @@ export function approvedRedirect(current,location) {
     b.hash='';return b
   }catch{return null}
 }
-
-

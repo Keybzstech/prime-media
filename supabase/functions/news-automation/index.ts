@@ -1,3 +1,4 @@
+import { cleanFeedText } from '../_shared/feedText.mjs'
 // THE PRIME MEDIA — NEWS AUTOMATION
 // Supabase Edge Functions > news-automation > index.ts
 // Copy this entire file into the Supabase function editor.
@@ -514,7 +515,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         report.sources_checked++
 
         for (const item of items) {
-          const title = clean(item.title, 500)
+          const title = cleanFeedText(item.title, 500)
           const originalUrl = resolveRegisteredArticle(articleLink(item),source.source_homepage)
           if (!title || !originalUrl) {
             report.skipped++
@@ -657,5 +658,3 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return respond(origin, 500, { error: 'Unexpected news automation error. See Edge Function logs.' })
   }
 })
-
-

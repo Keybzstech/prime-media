@@ -1,3 +1,4 @@
+import { cleanFeedText } from '../_shared/feedText.mjs'
 // THE PRIME MEDIA — Phase 18E: multi-source research + authorized extraction + Tavily fallback.
 // Research-only. Does not write source text, change permissions, approve, or publish.
 // Independent feed sources must be approved/enabled in newsroom_news_sources.
@@ -89,8 +90,7 @@ async function publiclyResolved(host: string): Promise<boolean> {
   } catch { return false }
 }
 function textOf(value: unknown, max = 5000): string {
-  const v = value && typeof value === 'object' && !Array.isArray(value) ? (value as Row)['#text'] ?? '' : value
-  return String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, ' ').trim().slice(0, max)
+  return cleanFeedText(value, max)
 }
 function feedLink(item: Row): string {
   if (typeof item.link === 'string') return item.link
@@ -129,7 +129,7 @@ function parseFeed(xml: string, homepage?: string): FeedStory[] {
   }).filter(x => x.title && x.url)
 }
 function words(value: string): string[] {
-  return [...new Set((value.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(x => !STOP.has(x)))]
+  return [...new Set((cleanFeedText(value, 10000).toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(x => !STOP.has(x)))]
 }
 function relevance(title: string, excerpt: string, storyTerms: string[]) {
   const haystack = new Set(words(`${title} ${excerpt}`))
@@ -618,6 +618,8 @@ Deno.serve(async req => {
       .eq('id', payload.item_id).maybeSingle()
     if (itemError) throw itemError
     if (!item || item.review_status !== 'pending') return reply(origin, 409, { error: 'Pending queue story required' })
+    // Normalize legacy queued headlines for matching; do not mutate stored identifiers or evidence.
+    item.title = cleanFeedText(item.title, 500)
     const original = permittedUrl(item.original_url)
     if (!original) return reply(origin, 400, { error: 'Original story URL must be a public HTTPS URL' })
 
@@ -738,7 +740,3 @@ Deno.serve(async req => {
     return reply(origin, 422, { ok: false, error: message })
   }
 })
-
-
-
-
