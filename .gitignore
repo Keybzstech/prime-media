@@ -26,3 +26,4 @@ UPLOAD-TO-GITHUB.ps1
 
 # Netlify local project state
 .netlify/
+supabase/functions/news-automation/index.ts.before-relative-url-fix
