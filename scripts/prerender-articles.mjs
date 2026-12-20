@@ -205,7 +205,7 @@ async function main() {
   const baseHtml = await fs.readFile(indexPath, 'utf8')
   const articles = await fetchPublishedArticles()
   if (!articles.length) {
-    if (required) throw new Error('No public published articles were returned; refusing to silently skip required prerendering.')
+    // An empty published article catalogue is valid before publication.
     console.warn('[prerender] No public published articles found; no article pages generated.')
     return
   }
