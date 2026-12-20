@@ -127,7 +127,7 @@ export function rankResearchQueueCandidates(candidates, history, sources, option
     return { item,index,domains:matches.size,weight,evidenceWords,possibleReady,authorized:authorizedResearchSource(source) }
   }).sort((a,b)=>(options.automatic ? Number(b.possibleReady)-Number(a.possibleReady) : 0) ||
     Math.min(b.domains,3)-Math.min(a.domains,3) || Math.min(b.weight,6)-Math.min(a.weight,6) ||
-    (options.automatic ? Math.min(b.evidenceWords,300)-Math.min(a.evidenceWords,300) : Number(b.authorized)-Number(a.authorized)) || a.index-b.index).map(x=>x.item)
+    (options.automatic ? Math.min(b.evidenceWords,300)-Math.min(a.evidenceWords,300) : 0) || Number(b.authorized)-Number(a.authorized) || a.index-b.index).map(x=>x.item)
 }
 // Old, uncorroborated reports remain visible, but no longer crowd out new
 // stories by repeatedly retrying each day. No permanent hold or deletion.

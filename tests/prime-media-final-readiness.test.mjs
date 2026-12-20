@@ -31,6 +31,6 @@ test('history lookup searches around event date with bounded lanes and deduplica
  assert.match(s,/lookup\(allIds,true,250\),lookup\(allIds,false,250\)/)
  assert.match(s,/laneSources\.flatMap\(source=>\[lookup\(\[source\.id\],true,40\),lookup\(\[source\.id\],false,40\)\]\)/)
  assert.match(s,/byRowId\.set\(String\(row\.id\),row\)/)
- assert.match(s,/mongabayAuthor \|\| document\.querySelector/)
+ assert.match(s,/mongabayAuthor \|\| info360Author \|\| document\.querySelector/)
  assert.match(s,/const researchReady = fallbackReady/)
 })

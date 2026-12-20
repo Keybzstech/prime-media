@@ -45,16 +45,22 @@ test('exact same URL and same queue id are not scheduled twice; paid cap unchang
 })
 test('historical hold retry is spaced but never permanent',()=>{
  const t=Date.parse(now)
- assert.equal(researchHoldRetryMinutes({source_published_at:now},t),1440)
+ assert.equal(researchHoldRetryMinutes({source_published_at:now},t),60)
  assert.equal(researchHoldRetryMinutes({source_published_at:'2026-12-09T00:00:00Z'},t),4320)
  assert.equal(researchHoldRetryMinutes({source_published_at:'2026-11-22T00:00:00Z'},t),10080)
 })
 test('worker uses preview only for scheduling, sends existing research payload, restricts speculative photo traffic',()=>{
  const s=readFileSync(new URL('../supabase/functions/newsroom-automation-worker/index.ts',import.meta.url),'utf8')
  assert.match(s,/rankResearchQueueCandidates/)
- assert.match(s,/scheduledResearchPayload\(candidate\.id, scheduledWebResearchEnabled\)/)
+ assert.match(s,/scheduledResearchPayload\(candidate\.id, paid\)/)
  assert.match(s,/result\.research_ready === true/)
  assert.match(s,/researchHoldRetryMinutes\(candidate\)/)
  assert.match(s,/eligible\(\)\.eq\('research_status','candidate_ready'\)/)
  assert.match(s,/candidates\(\)\.eq\('research_status','candidate_ready'\)/)
 })
+
+ test('automatic ranking prefers authorized origin only when corroboration indicators tie',()=>{
+ const c=row('c',three,'three.org','Other unrelated headline')
+ assert.deepEqual(rankResearchQueueCandidates([a,c],[],[one,two,three],{automatic:true}).map(x=>x.id),['c','a'])
+ assert.equal(rankResearchQueueCandidates([c,a],[m],[one,two,three],{automatic:true})[0].id,'a')
+ })
