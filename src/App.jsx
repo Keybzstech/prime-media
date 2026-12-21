@@ -8,6 +8,7 @@ import { articlePath, readArticleRoute, findArticleForRoute } from './lib/public
 import { selectRelatedArticles } from './lib/relatedArticles.mjs'
 import { buildPublicSeo, safeJsonLd } from './lib/publicSeo.mjs'
 import { formatPublishedDate } from './lib/articlePresentation.mjs'
+import { readSavedIds, toggleSavedId, READING_LIST_EVENT, isOrdinaryArticleClick } from './lib/readingList.mjs'
 import './App.css'
 import './styles/primeMedia2026.css'
 
@@ -101,23 +102,23 @@ function estimateReadingMinutes(article) {
 function ArticleTools({ article }) {
   const [saved, setSaved] = useState(false)
   const [feedback, setFeedback] = useState('')
-  const bookmarkKey = 'prime-media-reading-list-v1'
-
   useEffect(() => {
-    try {
-      const savedItems = JSON.parse(localStorage.getItem(bookmarkKey) || '[]')
-      setSaved(Array.isArray(savedItems) && savedItems.includes(String(article?.id)))
-    } catch { setSaved(false) }
+    const sync = () => setSaved(readSavedIds().includes(String(article?.id)))
+    sync()
+    window.addEventListener(READING_LIST_EVENT, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(READING_LIST_EVENT, sync)
+      window.removeEventListener('storage', sync)
+    }
   }, [article?.id])
 
   function toggleSaved() {
     try {
-      const current = JSON.parse(localStorage.getItem(bookmarkKey) || '[]')
-      const list = Array.isArray(current) ? current.filter(id => typeof id === 'string') : []
-      const next = saved ? list.filter(id => id !== String(article.id)) : [...new Set([...list, String(article.id)])]
-      localStorage.setItem(bookmarkKey, JSON.stringify(next.slice(-100)))
-      setSaved(!saved)
-      setFeedback(saved ? 'Removed from your reading list.' : 'Saved to your reading list on this device.')
+      const nowSaved = toggleSavedId(article.id)
+      setSaved(nowSaved)
+      window.dispatchEvent(new Event(READING_LIST_EVENT))
+      setFeedback(nowSaved ? 'Saved to your reading list on this device.' : 'Removed from your reading list.')
     } catch { setFeedback('Your browser could not save this article.') }
   }
 
@@ -392,6 +393,17 @@ function PublicSite() {
   const { articles, loading, error, refresh, usingFallback } = useLiveArticles()
   const [category, setCategory] = useState('All News')
   const [search, setSearch] = useState('')
+  const [savedOnly, setSavedOnly] = useState(false)
+  const [savedIds, setSavedIds] = useState(readSavedIds)
+  useEffect(() => {
+    const sync = () => setSavedIds(readSavedIds())
+    window.addEventListener(READING_LIST_EVENT, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(READING_LIST_EVENT, sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
   const [visibleCount, setVisibleCount] = useState(ARTICLES_PER_PAGE)
   const [selectedId, setSelectedId] = useState(null)
   const [routeKind, setRouteKind] = useState(() => readArticleRoute(window.location).type)
@@ -678,13 +690,13 @@ function PublicSite() {
     }
   }, [articles, loading])
 
-  const filtered = useMemo(() => articles.filter((a) => (category === 'All News' || a.category === category) && `${a.title} ${a.summary} ${a.category} ${(a.tags || []).join(' ')}`.toLowerCase().includes(search.toLowerCase())), [articles, category, search])
+  const filtered = useMemo(() => articles.filter((a) => (!savedOnly || savedIds.includes(String(a.id))) && (category === 'All News' || a.category === category) && `${a.title} ${a.summary} ${a.category} ${(a.tags || []).join(' ')}`.toLowerCase().includes(search.toLowerCase())), [articles, category, search, savedOnly, savedIds])
   const featured = filtered.find((a) => a.featured) || filtered[0]
-  const showFeatured = Boolean(featured && !search && category === 'All News')
+  const showFeatured = Boolean(featured && !savedOnly && !search && category === 'All News')
   const gridArticles = useMemo(() => showFeatured ? filtered.filter(a => a.id !== featured.id) : filtered, [filtered, showFeatured, featured])
   const visibleArticles = useMemo(() => gridArticles.slice(0, visibleCount), [gridArticles, visibleCount])
   const remainingCount = Math.max(0, gridArticles.length - visibleCount)
-  useEffect(() => { setVisibleCount(ARTICLES_PER_PAGE) }, [category, search])
+  useEffect(() => { setVisibleCount(ARTICLES_PER_PAGE) }, [category, search, savedOnly])
   const breakingArticle = articles.find((article) => article.breaking)
   const breakingSpeed = Math.max(1, Math.min(10, Number(breakingSettings.animation_speed) || 5))
   const breakingMotion = breakingSettings.animation_enabled && breakingSettings.animation_style !== 'none'
@@ -702,7 +714,20 @@ function PublicSite() {
   const currentIndex = useMemo(() => articles.findIndex((a) => a.id === selectedId), [articles, selectedId])
 
   const open = (a) => { if (a?.id) { setSelectedId(String(a.id)); setRouteKind('article'); setArticleNotFound(false); window.history.pushState({}, '', articlePath(a)); window.scrollTo({ top: 0, behavior: 'smooth' }) } }
-  const close = () => { setSelectedId(null); setRouteKind('home'); setArticleNotFound(false); window.history.pushState({}, '', '/'); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const browseCategory = (nextCategory = 'All News', readingList = false) => {
+    setCategory(nextCategory); setSavedOnly(readingList); setSearch('')
+    setSelectedId(null); setRouteKind('home'); setArticleNotFound(false)
+    window.history.pushState({}, '', '/')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const close = () => browseCategory()
+  const openReadingList = () => browseCategory('All News', true)
+  const openLink = (event, article) => {
+    if (!isOrdinaryArticleClick(event)) return
+    event.preventDefault()
+    open(article)
+  }
+
 
   return (
     <div className="site">
@@ -723,15 +748,8 @@ function PublicSite() {
 
       <SiteNavigation
         categories={CATEGORIES}
-        activeCategory={category}
-        onSelectCategory={(nextCategory) => {
-          setCategory(nextCategory)
-          setSearch('')
-          setSelectedId(null)
-          setRouteKind('home')
-          setArticleNotFound(false)
-          window.history.pushState({}, '', '/')
-        }}
+        activeCategory={savedOnly ? '' : category}
+        onSelectCategory={browseCategory}
       />
 
       {headerTopAds.map(ad => (
@@ -812,7 +830,7 @@ function PublicSite() {
             <a
               className="prime-breaking-story"
               href={articlePath(breakingArticle)}
-              onClick={event => { event.preventDefault(); open(breakingArticle) }}
+              onClick={event => openLink(event, breakingArticle)}
               title="Open breaking story"
             >
               <span className="prime-breaking-spark" aria-hidden="true">✦</span>{' '}
@@ -857,7 +875,7 @@ function PublicSite() {
       <div className="page-layout">
         <aside className="sidebar left-sidebar">
           <h3>NEWS SECTIONS</h3>
-          {CATEGORIES.slice(1).map((c) => <button key={c} onClick={() => { setCategory(c); setSelectedId(null); setRouteKind('home'); setArticleNotFound(false); window.history.pushState({}, '', '/') }}>{c}</button>)}
+          {CATEGORIES.slice(1).map((c) => <button key={c} onClick={() => browseCategory(c)}>{c}</button>)}
           <div className="side-box"><h3>ABOUT US</h3><p>Independent reporting, clear context and informed communities across Kenya, Africa and the world.</p><a href="/about/">Meet Prime Media →</a></div>
         </aside>
 
@@ -879,7 +897,7 @@ function PublicSite() {
             <article className="article-reader">
               <nav className="article-breadcrumbs" aria-label="Breadcrumb">
                 <a href="/" onClick={event => { event.preventDefault(); close() }}>Home</a><span aria-hidden="true">/</span>
-                <button type="button" onClick={() => { setCategory(selected.category); close() }}>{selected.category}</button><span aria-hidden="true">/</span>
+                <button type="button" onClick={() => browseCategory(selected.category)}>{selected.category}</button><span aria-hidden="true">/</span>
                 <span aria-current="page">Article</span>
               </nav>
               <button className="back-link" onClick={close}>← Back to news</button>
@@ -887,6 +905,7 @@ function PublicSite() {
               <h1>{selected.title}</h1>
               <p className="article-meta">By {selected.author} · {formatPublishedDate(selected.datePublished || selected.date) || 'Publication time unavailable'} · {estimateReadingMinutes(selected)} min read</p>
               <ArticleTools article={selected} />
+              <button type="button" className="back-link reading-list-link" onClick={openReadingList}>View reading list</button>
               {selected.image && <figure style={{margin:0}}><img className="hero-image" src={selected.image} alt={selected.imageAlt || selected.title} loading="eager" decoding="async" />{(selected.imageCaption || selected.imageCredit || selected.imageLicense) && <figcaption style={{fontSize:13,color:'#475569',padding:'6px 0',overflowWrap:'anywhere'}}>{[selected.imageCaption,selected.imageCredit && `Photo: ${selected.imageCredit}`,selected.imageLicense].filter(Boolean).join(' · ')} {/^https:\/\//i.test(selected.imageSource || '') && <a href={selected.imageSource} target="_blank" rel="noopener noreferrer">Original file</a>}</figcaption>}</figure>}
               {selected.video && <div className="video-frame"><iframe src={selected.video} title={selected.title} allowFullScreen /></div>}
               {selected.summary && <div className="article-summary">{selected.summary}</div>}
@@ -927,35 +946,35 @@ function PublicSite() {
             </article>
           ) : (
             <>
-              <div className="search-box public-search-box"><label className="sr-only" htmlFor="prime-public-search">Search published news</label><input id="prime-public-search" type="search" aria-label="Search published news" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search headlines, topics and sections…" />{search && <button type="button" onClick={() => setSearch('')} aria-label="Clear search">Clear</button>}</div>
+              <div className="search-box public-search-box"><label className="sr-only" htmlFor="prime-public-search">Search published news</label><input id="prime-public-search" type="search" aria-label="Search published news" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={savedOnly ? "Search saved stories…" : "Search headlines, topics and sections…"} />{search && <button type="button" onClick={() => setSearch('')} aria-label="Clear search">Clear</button>}<button type="button" className="reading-list-toggle" aria-pressed={savedOnly} onClick={savedOnly ? close : openReadingList}>{savedOnly ? "All news" : "☆ Saved"}</button></div>
               {loading && <p>Loading latest news...</p>}
               {showFeatured && (
                 <section className="featured-story">
                   <span className="category-label">{featured.category}</span>
                   <h1>{featured.title}</h1>
                   <p>{featured.summary}</p>
-                  <a className="primary-button" href={articlePath(featured)} onClick={event => { event.preventDefault(); open(featured) }}>Read full story →</a>
-                  {featured.image ? <img src={featured.image} alt={featured.imageAlt || featured.title} loading="eager" fetchPriority="high" decoding="async" /> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}
+                  <a className="primary-button" href={articlePath(featured)} onClick={event => openLink(event, featured)}>Read full story →</a>
+                  {featured.image ? <a className="featured-story-media" href={articlePath(featured)} onClick={event => openLink(event, featured)} aria-label={featured.title}><img src={featured.image} alt={featured.imageAlt || featured.title} loading="eager" fetchPriority="high" decoding="async" /></a> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}
                 </section>
               )}
-              {(!showFeatured || gridArticles.length > 0) && <h2 className="section-title" id="latest-news">{category === 'All News' ? 'Latest news' : category}</h2>}
+              {(!showFeatured || gridArticles.length > 0) && <h2 className="section-title" id="latest-news">{savedOnly ? 'Your reading list' : category === 'All News' ? 'Latest news' : category}</h2>}
               {!loading && filtered.length === 0 && (
                 <section className="public-empty-state" aria-live="polite">
-                  <h3>{search ? 'No matching stories found' : 'Fresh reporting is on its way'}</h3>
-                  <p>{search ? `We could not find a published story matching “${search}”. Try another keyword or browse a section.` : 'There are no published stories in this section at the moment. Check back soon for verified reporting and updates.'}</p>
-                  {search ? <button type="button" className="primary-button" onClick={() => { setSearch(''); setCategory('All News') }}>Clear search</button> : <button type="button" className="primary-button" onClick={() => { setSearch(''); setCategory('All News'); refresh() }}>Browse latest news</button>}
+                  <h3>{savedOnly ? 'No saved stories here' : search ? 'No matching stories found' : 'Fresh reporting is on its way'}</h3>
+                  <p>{savedOnly ? 'Save published stories for later using the Save story button in any article. Your list is stored on this device.' : search ? `We could not find a published story matching “${search}”. Try another keyword or browse a section.` : 'There are no published stories in this section at the moment. Check back soon for verified reporting and updates.'}</p>
+                  {search ? <button type="button" className="primary-button" onClick={() => { setSearch(''); setCategory('All News') }}>Clear search</button> : <button type="button" className="primary-button" onClick={() => { close(); refresh() }}>Browse latest news</button>}
                 </section>
               )}
               <div className="article-grid">
                 {visibleArticles.map((a) => (
                   <article className="news-card" key={a.id}>
-                    <a className="news-card-image" href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }} aria-label={a.title}>{a.image ? <img src={a.image} alt={a.imageAlt || a.title} loading="lazy" decoding="async" /> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}</a>
+                    <a className="news-card-image" href={articlePath(a)} onClick={event => openLink(event, a)} aria-label={a.title}>{a.image ? <img src={a.image} alt={a.imageAlt || a.title} loading="lazy" decoding="async" /> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}</a>
                     <div className="card-content">
                       <span className="category-label">{a.category}</span>
-                      <h3><a href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }}>{a.title}</a></h3>
+                      <h3><a href={articlePath(a)} onClick={event => openLink(event, a)}>{a.title}</a></h3>
                       <p>{a.summary}</p>
                       <div className="news-card-meta"><span>{formatPublishedDate(a.datePublished || a.date) || 'Latest'}</span><span>{estimateReadingMinutes(a)} min read</span></div>
-                      <a className="article-link" href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }}>Read story <span aria-hidden="true">→</span></a>
+                      <a className="article-link" href={articlePath(a)} onClick={event => openLink(event, a)}>Read story <span aria-hidden="true">→</span></a>
                     </div>
                   </article>
                 ))}
@@ -984,10 +1003,10 @@ function PublicSite() {
 
         <aside className="sidebar right-sidebar">
           <h3>MORE FROM PRIME MEDIA</h3>
-          {articles.slice(0, 5).map((a) => (
-            <a className="top-story" key={a.id} href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }}><small>{a.category}</small>{a.title}</a>
+          {articles.filter(a => String(a.id) !== selectedId).slice(0, 5).map((a) => (
+            <a className="top-story" key={a.id} href={articlePath(a)} onClick={event => openLink(event, a)}><small>{a.category}</small>{a.title}</a>
           ))}
-          <div className="side-box"><h3>EDITORIAL</h3><p>Prime Media combines automated research safeguards with editorial review. Read our editorial standards.</p></div>
+          <div className="side-box"><h3>EDITORIAL</h3><p>Prime Media combines automated research safeguards with editorial review. <a href="/editorial-standards/">Read our editorial standards.</a></p></div>
           {sidebarAds.map(ad => (
             <TrackedAdvertisement key={ad.id} ad={ad} />
           ))}
@@ -1005,15 +1024,16 @@ function PublicSite() {
       </Suspense>
 
       <footer className="footer">
-        <h2>THE PRIME MEDIA</h2>
-        <p>Independent journalism. Informed communities.</p>
-        <a href="/admin">Administrator access</a>
-        <nav className="public-info-links" aria-label="Publication information">
-          <a href="/about/">About</a>
-          <a href="/editorial-standards/">Editorial standards</a>
-          <a href="/corrections/">Corrections</a>
-          <a href="/contact/">Contact</a>
+        <div className="footer-brand-block">
+          <span className="footer-brand-mark" aria-hidden="true">PM</span>
+          <div><h2>THE PRIME MEDIA</h2><p>Independent journalism. Informed communities.</p></div>
+        </div>
+        <nav className="footer-navigation" aria-label="Publication information">
+          <div><strong>Explore</strong><button type="button" onClick={close}>Latest news</button><button type="button" onClick={openReadingList}>Reading list</button></div>
+          <div><strong>Our newsroom</strong><a href="/about/">About</a><a href="/editorial-standards/">Editorial standards</a><a href="/corrections/">Corrections</a></div>
+          <div><strong>Connect</strong><a href="/contact/">Contact</a><a href="/admin">Newsroom sign in</a></div>
         </nav>
+        <div className="footer-bottom"><span>© {new Date().getFullYear()} THE PRIME MEDIA</span><button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>Back to top ↑</button></div>
       </footer>
     </div>
   )

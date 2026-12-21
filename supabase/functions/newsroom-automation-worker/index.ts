@@ -484,7 +484,8 @@ async function importVerifiedPhoto(
   lead: any,
   serviceKey: string,
   cronSecret: string,
-  supabaseUrl: string
+  supabaseUrl: string,
+  requireResearchReady = false
 ): Promise<'imported' | 'duplicate' | 'skipped'> {
   let phase = 'candidate validation'
   try {
@@ -495,11 +496,12 @@ async function importVerifiedPhoto(
 
   phase = 'checking article queue row'
   const existingDraft = await db.from('newsroom_ingestion_queue')
-    .select('id,selected_media_id,review_status,published_article_id')
+    .select('id,selected_media_id,review_status,published_article_id,research_status')
     .eq('id', queueItem.id).maybeSingle()
   if (existingDraft.error) throw existingDraft.error
   if (!existingDraft.data || existingDraft.data.review_status !== 'pending' ||
-      existingDraft.data.published_article_id || existingDraft.data.selected_media_id) return 'skipped'
+      existingDraft.data.published_article_id || existingDraft.data.selected_media_id ||
+      (requireResearchReady && existingDraft.data.research_status !== 'candidate_ready')) return 'skipped'
 
   // Respect the provider-wide cooldown already recorded by the discovery worker.
   // Rights verification makes another provider request; it must not bypass a 429 backoff.
@@ -623,11 +625,12 @@ async function importVerifiedPhoto(
 
   if (!mediaId) throw new Error('Verified media record was not created.')
   phase = 'attaching image to article queue row'
-  const { data: attached, error: attachError } = await db.from('newsroom_ingestion_queue')
+  let attachmentQuery = db.from('newsroom_ingestion_queue')
     .update({ selected_media_id: mediaId, updated_at: new Date().toISOString() })
     .eq('id', queueItem.id).eq('review_status','pending')
     .is('published_article_id',null).is('selected_media_id',null)
-    .select('id').maybeSingle()
+  if(requireResearchReady) attachmentQuery=attachmentQuery.eq('research_status','candidate_ready')
+  const {data:attached,error:attachError}=await attachmentQuery.select('id').maybeSingle()
   if (attachError) throw attachError
   if (!attached) return 'skipped'
   return existingMedia.data ? 'duplicate' : 'imported'
@@ -1085,7 +1088,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
               for (const lead of mergedLeads.slice(0,3)) {
                 report.photo_discovery_import_attempted++
                 try {
-                  const outcome = await importVerifiedPhoto(db, photoItem, lead, serviceKey, cronSecret, projectUrl)
+                  const outcome = await importVerifiedPhoto(db, photoItem, lead, serviceKey, cronSecret, projectUrl, settings.publishing_mode==='automatic')
                   if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
                 } catch (error) { failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed') }
               }
@@ -1150,12 +1153,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
 
 
-    // Retry imports for previously discovered leads whose first download or conversion failed.
+    // Import discovered leads on a research-qualified automatic candidate even while
+    // local drafting is pending; manual-mode imports still wait for a draft.
     // This path is independent of discovery so a temporary provider/optimizer outage does not strand a draft.
     if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
       const retryCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString()
       const retryBase = db.from('newsroom_ingestion_queue').select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,photo_import_retry_at,rewritten_draft')
-      const retryRows = await (settings.publishing_mode==='automatic' ? retryBase.eq('research_status','candidate_ready') : retryBase).eq('review_status','pending').not('rewritten_draft','is',null)
+      const retryRows = await (settings.publishing_mode==='automatic' ? retryBase.eq('research_status','candidate_ready') : retryBase.not('rewritten_draft','is',null)).eq('review_status','pending')
         .is('published_article_id',null).is('selected_media_id',null)
         .not('photo_discovery->leads->0','is',null)
         .or('photo_import_retry_at.is.null,photo_import_retry_at.lt.' + retryCutoff)
@@ -1179,7 +1183,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
           const retryAt = new Date().toISOString()
           const discovery = item.photo_discovery || {}
           const leads = Array.isArray(discovery.leads) ? discovery.leads : []
-          const { batch, nextCursor } = photoImportRetryBatch(leads, discovery.import_retry_cursor)
+          const { batch, nextCursor } = photoImportRetryBatch(leads, discovery.import_retry_cursor, 1)
           if (!batch.length) continue
           // Compare the saved discovery timestamp so a discovery refresh, a successful
           // attachment or another retry cannot be overwritten by a stale queue snapshot.
@@ -1189,13 +1193,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
               photo_discovery: { ...discovery, import_retry_cursor: nextCursor }
             })
             .eq('id', item.id).eq('title', item.title).eq('review_status','pending')
-            .not('rewritten_draft','is',null)
             .is('published_article_id',null).is('selected_media_id',null)
             .not('photo_discovery->leads->0','is',null)
           retryQuery = item.photo_discovery_attempted_at == null
             ? retryQuery.is('photo_discovery_attempted_at',null)
             : retryQuery.eq('photo_discovery_attempted_at',item.photo_discovery_attempted_at)
           if(settings.publishing_mode==='automatic') retryQuery=retryQuery.eq('research_status','candidate_ready')
+          else retryQuery=retryQuery.not('rewritten_draft','is',null)
           retryQuery = item.photo_import_retry_at == null
             ? retryQuery.is('photo_import_retry_at', null)
             : retryQuery.eq('photo_import_retry_at', item.photo_import_retry_at)
@@ -1211,7 +1215,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
           for (const lead of batch) {
             report.photo_discovery_import_attempted++
             try {
-              const outcome = await importVerifiedPhoto(db,item,lead,serviceKey,cronSecret,projectUrl)
+              const outcome = await importVerifiedPhoto(db,item,lead,serviceKey,cronSecret,projectUrl,settings.publishing_mode==='automatic')
               if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
             } catch (error) { failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed') }
           }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {articleWords,cleanProseSection,assembleProseSections,buildAttributedEvidenceBrief} from '../supabase/functions/_shared/articleAssembly.mjs'
+import {articleWords,cleanProseSection,assembleProseSections,buildAttributedEvidenceBrief,mergeProseSections,privateDraftReviewNotes} from '../supabase/functions/_shared/articleAssembly.mjs'
 import {groundedPersonNames,newsPhotoQueries} from '../supabase/functions/_shared/photoQueryPlan.mjs'
 import {candidates,rankPhotoLeads} from '../supabase/functions/_shared/scheduledPhotoDiscovery.mjs'
 
@@ -45,9 +45,10 @@ test('worker uses shared ranking, immediately claims pre-discovered image, and r
 })
 test('the article sections use independent resumable job keys and strict database save',()=>{
  const draft=readFileSync(new URL('../supabase/functions/news-editorial-draft/index.ts',import.meta.url),'utf8')
- assert.match(draft,/prime_media_researched_article_v12_lead_attempt_/)
- assert.match(draft,/prime_media_researched_article_v12_context_attempt_/)
- assert.match(draft,/assembleProseSections\(leadText, closing\.content\)/)
+ assert.match(draft,/prime_media_researched_article_v13_/ )
+ assert.match(draft,/prime_media_researched_article_v13_supplement_attempt_/)
+ assert.match(draft,/assembleProseSections\(\.\.\.sections\)/)
+ assert.match(draft,/!proseOnly && verificationChecks\.length < 1/)
  assert.match(draft,/prime_media_validate_auto_research/)
  assert.match(draft,/newsroom_save_researched_editorial_candidate/)
 })
@@ -59,4 +60,19 @@ test('deterministic source briefing avoids model token-loop and preserves suffic
  assert.equal(articleWords(rows[0].text),30)
  assert.equal(rows.reduce((n,r)=>n+articleWords(r.text),0),620)
  assert.deepEqual(buildAttributedEvidenceBrief([{publisher:'A',text:'words '.repeat(1000)}]),[])
+})
+
+test('three small sections can pass 300 words but short or duplicate work cannot',()=>{
+ const part=(prefix,n)=>Array.from({length:n},(_,i)=>prefix+i).join(' ')+'.'
+ const first=part('lead',108),second=part('details',103),third=part('context',101)
+ assert.equal(articleWords(assembleProseSections(first,second,third)),312)
+ assert.equal(mergeProseSections(first,second).complete,false)
+ assert.equal(assembleProseSections(first,first,third),'')
+ assert.match(privateDraftReviewNotes()[0],/subject to the independent newsroom publication checks/)
+})
+test('automatic photo imports can run while drafting but keep manual-mode and attachment guards',()=>{
+ const worker=readFileSync(new URL('../supabase/functions/newsroom-automation-worker/index.ts',import.meta.url),'utf8')
+ assert.match(worker,/retryBase\.eq\('research_status','candidate_ready'\) : retryBase\.not\('rewritten_draft','is',null\)/)
+ assert.match(worker,/if\(requireResearchReady\) attachmentQuery=attachmentQuery\.eq\('research_status','candidate_ready'\)/)
+ assert.match(worker,/photoImportRetryBatch\(leads, discovery\.import_retry_cursor, 1\)/)
 })

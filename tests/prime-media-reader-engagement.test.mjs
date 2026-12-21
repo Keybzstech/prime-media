@@ -39,3 +39,26 @@ test('recommendations are deduplicated by canonical route and limited to three',
   assert.equal(result.length,3)
   assert.equal(new Set(result.map(articlePath)).size,3)
 })
+
+import { readSavedIds, toggleSavedId, isOrdinaryArticleClick } from '../src/lib/readingList.mjs'
+test('reading list is local, bounded, deduplicated, and handles malformed storage', () => {
+  let stored = '{"unexpected":"object"}'
+  const storage = {getItem: () => stored, setItem: (_, value) => { stored = value }}
+  assert.deepEqual(readSavedIds(storage), [])
+  assert.equal(toggleSavedId('news-1', storage), true)
+  assert.deepEqual(readSavedIds(storage), ['news-1'])
+  assert.equal(toggleSavedId('news-1', storage), false)
+  stored = JSON.stringify([...Array.from({length: 100}, (_, i) => String(i)), 1, '99'])
+  assert.equal(readSavedIds(storage).length, 100)
+  toggleSavedId('last', storage)
+  assert.equal(readSavedIds(storage).length, 100)
+  assert.equal(readSavedIds(storage).at(-1), 'last')
+  assert.deepEqual(readSavedIds({ getItem: () => { throw Error('blocked') } }), [])
+})
+test('modified article links retain native browser navigation', () => {
+  assert.equal(isOrdinaryArticleClick({button:0}), true)
+  for (const key of ['ctrlKey','metaKey','shiftKey','altKey','defaultPrevented']) {
+    assert.equal(isOrdinaryArticleClick({button:0,[key]:true}), false)
+  }
+  assert.equal(isOrdinaryArticleClick({button:1}), false)
+})

@@ -1,4 +1,4 @@
-// Local-model drafts arrive as two independently bounded prose-only responses.
+// Local-model drafts arrive as independently bounded prose-only responses.
 // Reject checklists, metadata, sentence repetition and incomplete output rather
 // than filling an article with invented facts or mechanically padding it.
 export function articleWords(value) {
@@ -16,9 +16,11 @@ export function cleanProseSection(value) {
   return paragraphs.join('\n\n')
 }
 
-export function assembleProseSections(first, second) {
-  const sections = [first, second].map(cleanProseSection)
-  if (sections.some(s => articleWords(s) < 145)) return ''
+// All sections must contain genuine prose. Partial results may be supplied back
+// to the local model as context; only a 300-word assembled article is saved.
+export function mergeProseSections(...inputs) {
+  const sections = inputs.map(cleanProseSection)
+  if (!sections.length || sections.some(s=>articleWords(s)<70)) return {body:'',words:0,paragraphs:0,complete:false}
   const seen = new Set(), paragraphs = []
   for (const section of sections) {
     for (const para of section.split(/\n\s*\n/)) {
@@ -29,15 +31,24 @@ export function assembleProseSections(first, second) {
         seen.add(key)
         return true
       })
-      // Separate long single-paragraph responses at sentence boundaries.
       for (let i=0; i<unique.length; i+=4) {
         const p=unique.slice(i,i+4).join(' ').trim()
         if (p) paragraphs.push(p)
       }
     }
   }
-  const body=paragraphs.join('\n\n')
-  return articleWords(body)>=300 && paragraphs.length>=3 ? body : ''
+  const body=paragraphs.join('\n\n'), words=articleWords(body)
+  return {body,words,paragraphs:paragraphs.length,complete:words>=300&&paragraphs.length>=3&&body.length<=12000}
+}
+export function assembleProseSections(...inputs) {
+  const result=mergeProseSections(...inputs)
+  return result.complete?result.body:''
+}
+
+// A small model need not certify the quality of its own work. The independent
+// database publication gate remains the authority; this note is never public.
+export function privateDraftReviewNotes() {
+  return ['AI-assisted draft; factual claims, attribution, originality and image rights remain subject to the independent newsroom publication checks.']
 }
 
 // Do not ask a small local model to generate a separate factual brief. A
