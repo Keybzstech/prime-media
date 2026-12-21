@@ -7,7 +7,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { parseHTML } from 'npm:linkedom@0.18.12'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
-import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey, groupResearchMatches, is360InfoArticle, info360ArticleAllowed } from '../_shared/freeResearch.mjs'
+import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey, groupResearchMatches, is360InfoArticle, info360ArticleAllowed, retainedResearchEvidence } from '../_shared/freeResearch.mjs'
 
 import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount, isSubstantiveDuplicate } from '../_shared/researchEligibility.mjs'
 import { publisherFeedExcerpt, feedPublicationTimestamp, resolveRegisteredArticle } from '../_shared/publishingFeedIntake.mjs'
@@ -614,7 +614,7 @@ Deno.serve(async req => {
     const payload = await req.json().catch(() => ({})) as Row
     if (typeof payload.item_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.item_id)) return reply(origin, 400, { error: 'Valid queue item ID required' })
     const { data: item, error: itemError } = await db.from('newsroom_ingestion_queue')
-      .select('id,source_id,source_name,original_url,title,source_excerpt,source_published_at,review_status')
+      .select('id,source_id,source_name,original_url,title,source_excerpt,source_published_at,review_status,research_status,research_evidence')
       .eq('id', payload.item_id).maybeSingle()
     if (itemError) throw itemError
     if (!item || item.review_status !== 'pending') return reply(origin, 409, { error: 'Pending queue story required' })
@@ -677,6 +677,30 @@ Deno.serve(async req => {
       discoveryLeads = [...targetedLeads, ...discoveryLeads].slice(0,12)
       independent = [...independent, ...await discoveryEvidence(db,item,targetedLeads,limitations)]
     }
+    // A transient publisher outage must not erase previously accepted same-story
+    // evidence. Do not retain unqualified metadata, origin text or old policy
+    // packets. Final current registry/rights/syndication checks below still apply.
+    if (item.research_status === 'held') {
+      const prior = retainedResearchEvidence(item.research_evidence, item)
+        .filter((ref: any) => {
+          const fit = relevance(ref.title, '', words(String(item.title || '')))
+          return fit.matched.length >= 2 && fit.score >= 0.5 &&
+            !nearDuplicateEvidence(ref.text, String(item.source_excerpt || ''))
+        })
+        .map((ref: any) => ({...ref, matching_terms: relevance(ref.title, '', words(String(item.title || ''))).matched}))
+      if (prior.length) {
+        // A newly captured full article replaces a prior copy. If a request now
+        // only returns its short RSS excerpt, retain the longer previously
+        // captured body for revalidation rather than discarding it.
+        const fresh = new Map(independent.map(ref => [ref.url,ref]))
+        independent = [...independent, ...prior.filter((ref: any) => {
+          const current=fresh.get(ref.url)
+          return !current || (current.evidence_type!=='authorized_article_text' &&
+            evidenceWordCount(ref.text)>evidenceWordCount(current.text))
+        })]
+        limitations.push('Previously captured same-story references were considered alongside this attempt; current permissions, matching and independence checks still apply.')
+      }
+    }
     const ids = [...new Set(independent.map(x => x.source_id).filter(Boolean))]
     const registry = ids.length ? await db.from('newsroom_news_sources').select('id,enabled,usage_permission,source_type,source_homepage,full_text_research_allowed,rights_reference,rights_status,rights_management_mode,rights_expires_at').in('id', ids) : { data: [], error: null }
     if (registry.error) throw registry.error
@@ -725,7 +749,7 @@ Deno.serve(async req => {
       publisher_domains: publisherDomains,
       mode: primary ? 'authorized_original_article' : webCount ? 'tavily_web_research' : independent.length ? 'independent_rss_research' : 'insufficient_research',
       web_match_count: webCount,
-      function_version: '34-strict-corroboration-source-photo-reference',
+      function_version: '35-strict-corroboration-retained-evidence',
       cleaned: pack,
       research_pack: pack,
       words: totalWords,

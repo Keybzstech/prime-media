@@ -217,3 +217,20 @@ export function info360ArticleAllowed({canonical,author,notice,license,bodyText}
  if(!/originally published under creative commons by 360info/i.test(plainText(notice)))return false;
  return !/(?:all rights reserved|non[- ]commercial(?: use| purposes)? only|CC BY-NC|CC BY-ND|originally published (?:by|in|on)|republished (?:from|with permission|under)|reprinted (?:from|with permission)|sponsored content|paid partnership)/i.test(String(bodyText||''));
 }
+
+// Only previously accepted, same-item, dated references from the strict research
+// endpoint are eligible for retention. This is not publication authorization:
+// the caller still applies the current registry, title and independence checks.
+export function retainedResearchEvidence(previous, item, now = Date.now()) {
+ const origin=safeUrl(item?.original_url), saved=safeUrl(previous?.original_url);
+ const event=Date.parse(item?.source_published_at || '');
+ if(!origin || !saved || origin.href!==saved.href || !Number.isFinite(event) ||
+    now-event>72*3600000 || event>now || previous?.ok!==true ||
+    !['34-strict-corroboration-source-photo-reference','35-strict-corroboration-retained-evidence'].includes(previous.function_version) ||
+    !Array.isArray(previous.sources))return [];
+ return rankResearchEvidence(previous.sources.slice(0,20),origin.href).filter(source=>{
+   const date=Date.parse(source.published_at || '');
+   return source.source_id!==item.source_id && Number.isFinite(date) && date<=now &&
+          Math.abs(date-event)<=3*86400000 && typeof source.title==='string';
+ }).slice(0,12);
+}

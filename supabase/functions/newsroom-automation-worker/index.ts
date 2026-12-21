@@ -3,7 +3,7 @@
 // It never verifies its own output or publishes directly. In manual approval mode, pending human editorial approval remains the publication gate.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation, scheduledResearchPayload, planResearchLanes, authorizedResearchSource, rankResearchQueueCandidates, researchHoldRetryMinutes } from '../_shared/automationPolicy.mjs'
+import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation, scheduledResearchPayload, planResearchLanes, planRoutineResearchLanes, authorizedResearchSource, rankResearchQueueCandidates, researchHoldRetryMinutes } from '../_shared/automationPolicy.mjs'
 import { calculateAutomationRunStatus } from '../_shared/automationRunStatus.mjs'
 import { processTrustedPublicationBatch } from '../_shared/publicationHandoff.mjs'
 import { processManualVerificationDrafts } from '../_shared/manualVerificationDraft.mjs'
@@ -1305,13 +1305,27 @@ Deno.serve(async (request: Request): Promise<Response> => {
           const options = {automatic:settings.publishing_mode==='automatic'}
           const revisits = revisit.error ? [] : revisit.data || []
           const revisitPreview = await loadPreview(revisits)
-          const fresh = rankResearchQueueCandidates([...(newest.data||[]),...(authorized.data||[]),...revisits],[...freshPreview,...authorizedPreview,...revisitPreview],researchSources||[],options)
-          // Backlog lane is separately ranked; it cannot starve behind the fresh lane.
-          const backlog = rankResearchQueueCandidates(oldest.data||[],oldPreview,researchSources||[],options)
+          const freshRows=[...(newest.data||[]),...(authorized.data||[]),...revisits]
+          const olderRows=oldest.data||[]
+          const allPreview=[...new Map([...freshPreview,...oldPreview,...authorizedPreview,...revisitPreview].map(row=>[row.id,row])).values()]
           const keepFreeLane = settings.publishing_mode === 'automatic' && blogQueueAvailable
           const paidResearch = scheduledWebResearchEnabled && !keepFreeLane
-          const paidRanked = paidResearch ? rankResearchQueueCandidates([...fresh,...backlog],[...freshPreview,...oldPreview,...authorizedPreview,...revisitPreview],researchSources||[],options) : []
-          const planned = paidResearch ? planResearchLanes(paidRanked, [], true) : planResearchLanes(fresh.slice(0,1),[...backlog,...fresh.slice(1)],false)
+          // A single combined rank avoids repeatedly preferring one source merely
+          // because it is in the newest lane. Interleave backlog for equal-score fairness.
+          let planned
+          if(options.automatic) {
+            const interleaved=[]
+            for(let i=0;i<Math.max(freshRows.length,olderRows.length);i++){
+              if(freshRows[i])interleaved.push(freshRows[i])
+              if(olderRows[i])interleaved.push(olderRows[i])
+            }
+            const ranked=rankResearchQueueCandidates(interleaved,allPreview,researchSources||[],options)
+            planned=planRoutineResearchLanes(ranked,paidResearch)
+          } else {
+            const fresh=rankResearchQueueCandidates(freshRows,[...freshPreview,...authorizedPreview,...revisitPreview],researchSources||[],options)
+            const backlog=rankResearchQueueCandidates(olderRows,oldPreview,researchSources||[],options)
+            planned=paidResearch?planResearchLanes(rankResearchQueueCandidates([...fresh,...backlog],allPreview,researchSources||[],options),[],true):planResearchLanes(fresh.slice(0,1),[...backlog,...fresh.slice(1)],false)
+          }
           const lanes = keepFreeLane ? planned.slice(0,1) : planned
           const candidates = lanes.map(lane=>lane.candidate)
           report.research_shortlisted = new Set([...(newest.data||[]),...(oldest.data||[]),...(authorized.data||[]),...revisits].map(x=>x.id)).size

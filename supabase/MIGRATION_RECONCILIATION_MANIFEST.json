@@ -1,7 +1,7 @@
 {
   "project_ref": "lmvvilcrnbjezzltgegz",
-  "status": "86 active source migrations. The 20\u201321 December 2026 production migration history includes the already-applied strict-gate, adaptive drafting, hostname normalization and automatic photo handoff repairs. Older production history has not been fully reconciled. Do NOT replay the migration directory or use an unconditional db push against production.",
-  "migration_count": 86,
+  "status": "87 active source migrations. The 20\u201321 December 2026 production migration history includes the already-applied strict-gate, adaptive drafting, hostname normalization, automatic photo handoff and actionable stage monitor repairs. Older production history has not been fully reconciled. Do NOT replay the migration directory or use an unconditional db push against production.",
+  "migration_count": 87,
   "migrations": [
     {
       "filename": "20261126000100_private_reader_chat.sql",
@@ -346,6 +346,10 @@
     {
       "filename": "20261221043721_repair_automatic_verified_photo_handoff.sql",
       "sha256": "b7582b91b7ae04ff36af8de12e3888b3a95f86baa33280a9d58a594c727189b0"
+    },
+    {
+      "filename": "20261221082404_clarify_actionable_newsroom_stage_counts.sql",
+      "sha256": "460e26bf0926e184199c8085918e3c08722704cd80489210c9ca81a212edfbc7"
     }
   ]
 }
