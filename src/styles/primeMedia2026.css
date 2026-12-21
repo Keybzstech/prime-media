@@ -320,3 +320,19 @@ body { text-rendering: optimizeLegibility; }
 .public-search-box .reading-list-toggle[aria-pressed="true"] { background:var(--pm-red); }
 .reading-list-link { margin:0 0 10px; }
 @media (max-width: 420px) { .public-search-box button { padding:8px; } }
+
+/* A compact newsroom photo caption; attribution remains visible without a click. */
+.article-photo { margin:0 0 23px; min-width:0; }
+.article-photo .hero-image { display:block; margin:0; width:100%; height:auto; border-radius:6px; }
+.article-photo-caption { margin-top:0; padding:12px 14px; background:#f6f8fa; border-bottom:1px solid #e3e8ee; color:#43556a; font:400 13px/1.55 system-ui,sans-serif; overflow-wrap:anywhere; }
+.photo-context { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px; color:#64748b; font-size:11px; }
+.photo-type { font-weight:750; color:#334155; }
+.photo-context > span + span::before { content:"·"; color:#94a3b8; margin-right:8px; }
+.photo-description { color:#334155; }
+.photo-attribution { display:flex; flex-wrap:wrap; gap:3px 12px; align-items:baseline; font-size:12px; color:#59697c; margin-top:6px; }
+.photo-attribution > a { color:#334e6b; text-decoration:underline; text-underline-offset:2px; }
+.photo-details { margin-top:5px; font-size:12px; color:#475569; }
+.photo-details summary { color:#405b78; cursor:pointer; width:fit-content; font-weight:650; }
+.photo-details > div { padding-top:5px; line-height:1.65; }
+.photo-details summary:focus-visible,.photo-attribution a:focus-visible { outline:2px solid var(--pm-red); outline-offset:3px; }
+@media (max-width: 680px) { .article-photo-caption { padding:10px 11px; } .photo-description { font-size:12px; } }

@@ -2,8 +2,9 @@ import { lazy, Suspense, useEffect, useMemo, useCallback, useState } from 'react
 import { supabase } from './supabaseClient'
 import { CATEGORIES, useLiveArticles } from './data/articles'
 import TrackedAdvertisement from './components/TrackedAdvertisement.jsx'
+import ArticlePhoto from './components/ArticlePhoto.jsx'
 import DOMPurify from 'dompurify'
-import { sanitizePublicArticleBody, removeDuplicateSummaryLead } from './lib/publicArticleContent.mjs'
+import { sanitizePublicArticleBody, summaryRepeatsBody } from './lib/publicArticleContent.mjs'
 import { articlePath, readArticleRoute, findArticleForRoute } from './lib/publicRoutes.mjs'
 import { selectRelatedArticles } from './lib/relatedArticles.mjs'
 import { buildPublicSeo, safeJsonLd } from './lib/publicSeo.mjs'
@@ -357,14 +358,17 @@ function ArticleEngagement({ articleId }) {
 
 // Convert either legacy plain text or Tiptap HTML into safe display blocks.
 // Keeping blocks separate preserves existing in-article advertisement positions.
+function rawArticleBody(article) {
+  return sanitizePublicArticleBody(typeof article?.bodyHtml === 'string'
+    ? article.bodyHtml
+    : Array.isArray(article?.content)
+      ? article.content.join('\n\n')
+      : typeof article?.content === 'string' ? article.content : '')
+}
+
 function getArticleBodyBlocks(article) {
   if (!article) return []
-
-  const rawBody = removeDuplicateSummaryLead(sanitizePublicArticleBody(typeof article.bodyHtml === 'string'
-    ? article.bodyHtml
-    : Array.isArray(article.content)
-      ? article.content.join('\n\n')
-      : typeof article.content === 'string' ? article.content : ''), article.summary)
+  const rawBody = rawArticleBody(article)
 
   if (!rawBody.trim()) return []
 
@@ -906,9 +910,9 @@ function PublicSite() {
               <p className="article-meta">By {selected.author} · {formatPublishedDate(selected.datePublished || selected.date) || 'Publication time unavailable'} · {estimateReadingMinutes(selected)} min read</p>
               <ArticleTools article={selected} />
               <button type="button" className="back-link reading-list-link" onClick={openReadingList}>View reading list</button>
-              {selected.image && <figure style={{margin:0}}><img className="hero-image" src={selected.image} alt={selected.imageAlt || selected.title} loading="eager" decoding="async" />{(selected.imageCaption || selected.imageCredit || selected.imageLicense) && <figcaption style={{fontSize:13,color:'#475569',padding:'6px 0',overflowWrap:'anywhere'}}>{[selected.imageCaption,selected.imageCredit && `Photo: ${selected.imageCredit}`,selected.imageLicense].filter(Boolean).join(' · ')} {/^https:\/\//i.test(selected.imageSource || '') && <a href={selected.imageSource} target="_blank" rel="noopener noreferrer">Original file</a>}</figcaption>}</figure>}
+              <ArticlePhoto article={selected} />
               {selected.video && <div className="video-frame"><iframe src={selected.video} title={selected.title} allowFullScreen /></div>}
-              {selected.summary && <div className="article-summary">{selected.summary}</div>}
+              {selected.summary && !summaryRepeatsBody(rawArticleBody(selected), selected.summary) && <div className="article-summary">{selected.summary}</div>}
               {articleTopAds.map(ad => (
                 <TrackedAdvertisement key={`article-top-${ad.id}`} ad={ad} />
               ))}

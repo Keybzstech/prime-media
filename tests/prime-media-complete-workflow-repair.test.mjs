@@ -76,3 +76,27 @@ test('automatic photo imports can run while drafting but keep manual-mode and at
  assert.match(worker,/if\(requireResearchReady\) attachmentQuery=attachmentQuery\.eq\('research_status','candidate_ready'\)/)
  assert.match(worker,/photoImportRetryBatch\(leads, discovery\.import_retry_cursor, 1\)/)
 })
+
+test('completed two-section article is saved by the strict database RPC before a third local job is requested',()=>{
+ const draft=readFileSync(new URL('../supabase/functions/news-editorial-draft/index.ts',import.meta.url),'utf8')
+ assert.match(draft,/if \(sections.length === 2 && lead\)/)
+ assert.match(draft,/const complete = assembleProseSections\(\.\.\.sections\)/)
+ assert.match(draft,/await saveAssembledCandidate\(lead, complete, true\)/)
+ assert.match(draft,/if \(allowMore\) return null/)
+ assert.match(draft,/db\.rpc\('newsroom_save_researched_editorial_candidate'/)
+})
+
+test('live hostname and automatic verified-media repairs preserve the independent and final media gates',()=>{
+ const save=readFileSync(new URL('../supabase/migrations/20261221043519_repair_researched_draft_hostname_normalization.sql',import.meta.url),'utf8')
+ const photo=readFileSync(new URL('../supabase/migrations/20261221043721_repair_automatic_verified_photo_handoff.sql',import.meta.url),'utf8')
+ assert.equal((save.match(/\^www\[\.\]/g)||[]).length,7)
+ assert.match(save,/private\.pm_auto_research_gate/)
+ assert.match(save,/private\.pm_auto_research_draft_valid/)
+ assert.match(save,/auth\.role\(\) IS DISTINCT FROM 'service_role'/)
+ assert.match(photo,/private\.pm_verified_media_metadata_ok\(q.id,m.id\)/)
+ assert.match(photo,/m\.id=q\.selected_media_id AND m\.created_via='automation'/)
+ assert.match(photo,/m\.rights_status='verified'/)
+ assert.match(photo,/m\.width BETWEEN 800 AND 1920 AND m\.height BETWEEN 400 AND 1920/)
+ assert.match(photo,/storage\.objects/)
+ assert.match(photo,/private\.pm_auto_research_draft_valid/)
+})

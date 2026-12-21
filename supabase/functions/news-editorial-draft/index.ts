@@ -494,8 +494,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
       const evidenceBrief = buildAttributedEvidenceBrief(sources)
       if (evidenceBrief.length < 2 || evidenceBrief.reduce((n,s)=>n+articleWords(s.text),0)<300) return reply(origin,422,{error:'Research evidence is too sparse for a complete article; refresh research.'})
       // Small local-model jobs match the observed 108-word successful prose
-      // response, without asking Qwen to validate its own writing. Three
-      // sections are normal; at most one supplement may be requested.
+      // response, without asking Qwen to validate its own writing. Use two
+      // sections when sufficient; otherwise continue with context and at most one supplement.
       const sectionSchema = { type:'object', additionalProperties:false,
         properties:{headline:{type:'string',description:'Short factual headline'},
           content:{type:'string',description:'One or two finished news paragraphs, about 110 words. No lists or review notes.'},
@@ -513,6 +513,21 @@ Deno.serve(async (request: Request): Promise<Response> => {
         {name:'detail',focus:'Next paragraphs: add distinct factual details and attributed statements not already covered. Do not recap.'},
         {name:'context',focus:'Closing paragraphs: describe other documented developments, context or reactions supported by the reports. Do not repeat the earlier prose.'}
       ]
+      // The database validates and atomically saves the article. A failed quality check
+      // does not save a draft; a third section can still be generated if needed.
+      const saveAssembledCandidate = async (opening: GeneratedDraft, finalContent: string, allowMore: boolean): Promise<Response | null> => {
+        const generated={...opening,verification_checks:privateDraftReviewNotes()}
+      const {data: saved, error: saveError} = await db.rpc('newsroom_save_researched_editorial_candidate', { p_queue_id: record.id, p_evidence: evidence, p_headline: generated.headline, p_body: finalContent, p_notes: generated.verification_checks.join('\n') })
+      if (saveError) {
+        if (/research gate|research evidence|publisher permission|publisher research permission|research candidate changed/i.test(saveError.message)) return reply(origin,422,{error:'Research evidence or current publisher authorization changed; refresh research.'})
+        if (/research draft failed|draft incomplete/i.test(saveError.message)) {
+          if (allowMore) return null
+          return reply(origin,422,{error:'Research draft failed originality, evidence-number or article completeness checks; regenerate with the next bounded attempt.'})
+        }
+        throw new Error(saveError.message)
+      }
+      return reply(origin, 200, {ok: true, draft_saved: true, editorial_work_id: saved, verified: false, ai_provider: generated.provider, ai_model: generated.model, fallback_used: generated.fallback_used, message: 'Private editorial candidate saved; original brief retained.'})
+      }
       let lead: GeneratedDraft | null = null
       let sections:string[]=[]
       for(const part of parts) {
@@ -524,6 +539,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
         if(articleWords(body)<70) return reply(origin,422,{error:'The generated article section was incomplete or contained editorial metadata. No draft was saved.'})
         if(!lead) lead=section
         sections.push(body)
+        // Reuse already completed local jobs. Do not enqueue a third job if the
+        // two-section result meets the full article requirements and database gate.
+        if (sections.length === 2 && lead) {
+          const complete = assembleProseSections(...sections)
+          if (complete) {
+            const saved = await saveAssembledCandidate(lead, complete, true)
+            if (saved) return saved
+          }
+        }
       }
       if(!lead) return reply(origin,422,{error:'Article opening was not generated. No draft was saved.'})
       let finalContent=assembleProseSections(...sections)
@@ -537,14 +561,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         finalContent=assembleProseSections(...sections)
       }
       if(!finalContent || finalContent.trim().split(/\s+/).filter(Boolean).length < 300) return reply(origin,422,{error:'The bounded article sections did not reach 300 distinct original words; no draft was saved.'})
-      const generated={...lead,verification_checks:privateDraftReviewNotes()}
-      const {data: saved, error: saveError} = await db.rpc('newsroom_save_researched_editorial_candidate', { p_queue_id: record.id, p_evidence: evidence, p_headline: generated.headline, p_body: finalContent, p_notes: generated.verification_checks.join('\n') })
-      if (saveError) {
-        if (/research gate|research evidence|publisher permission|publisher research permission|research candidate changed/i.test(saveError.message)) return reply(origin,422,{error:'Research evidence or current publisher authorization changed; refresh research.'})
-        if (/research draft failed|draft incomplete/i.test(saveError.message)) return reply(origin,422,{error:'Research draft failed originality, evidence-number or article completeness checks; regenerate with the next bounded attempt.'})
-        throw new Error(saveError.message)
-      }
-      return reply(origin, 200, {ok: true, draft_saved: true, editorial_work_id: saved, verified: false, ai_provider: generated.provider, ai_model: generated.model, fallback_used: generated.fallback_used, message: 'Private editorial candidate saved; original brief retained.'})
+      return await saveAssembledCandidate(lead, finalContent, false) || reply(origin,422,{error:'Article draft failed validation.'})
     }
 
     const generated = action === 'generate_article_draft'

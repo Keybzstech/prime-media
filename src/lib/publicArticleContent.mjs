@@ -66,3 +66,16 @@ function cleanEditorialNotes(text) {
 export function publicSummary(value) {
   return sanitizePublicArticleBody(value).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()
 }
+
+/** A CMS excerpt may be a literal prefix of the lead, cut at a character limit.
+ * Hide only the redundant display summary; never cut or mutate the article body.
+ * Keep AI provenance paragraphs independent of the headline/deck. */
+export function summaryRepeatsBody(value, summary) {
+  const excerpt = comparableText(summary).replace(/(?:…|\.\.\.)$/, '').trim()
+  if (!excerpt) return false
+  const body = String(value ?? '')
+  const paras = body.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) || body.split(/\n\s*\n/)
+  const lead = paras.map(comparableText).filter(Boolean)
+    .find(text => !/^ai-assisted (?:report|article|draft)\b/i.test(text))
+  return Boolean(lead && (lead === excerpt || (excerpt.length >= 50 && lead.startsWith(excerpt))))
+}

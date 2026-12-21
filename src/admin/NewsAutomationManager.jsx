@@ -13,6 +13,7 @@ import { analyzeStories, suggestedCategory } from './PrimeStoryIntelligence.mjs'
 import { ARTICLE_CATEGORIES } from '../lib/primeCategories.mjs'
 import { screenResearchEvidence, fingerprintResearchText } from './PrimeResearchIntegrity.mjs'
 import PrimeProductionStages from './PrimeProductionStages.jsx'
+import PrimeRoutinePublishing from './PrimeRoutinePublishing.jsx'
 import PrimeSavedResearchDesk from './PrimeSavedResearchDesk.jsx'
 import PublisherRightsCommandDesk from './PublisherRightsCommandDesk.jsx'
 import { QUEUE_PAGE_SIZE, QUEUE_STAGES, applyQueueStage, applyQueueSearch, coverageDesk, storyStage } from './PrimeNewsroomStages.mjs'
@@ -355,6 +356,7 @@ function validHttpsUrl(value, label) {
 export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArticles }) {
   const [sources, setSources] = useState([])
   const [settings, setSettings] = useState(null)
+  const [savedSettings, setSavedSettings] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -447,7 +449,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   function setQueueSearch(value) { updateQueueSearch(value); setQueuePage(0) }
   function setQueueLocation(value) { updateQueueLocation(value); setQueuePage(0) }
   const [publishingItems, setPublishingItems] = useState([])
-  const [publishingLoading, setPublishingLoading] = useState(false)
+  const [, setPublishingLoading] = useState(false)
   const [publishingError, setPublishingError] = useState('')
   const [publishingCheckedAt, setPublishingCheckedAt] = useState(null)
   const [openReviewId, setOpenReviewId] = useState(null)
@@ -577,6 +579,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       const loadedSources = sourcesResult.data || []
       setSources(loadedSources)
       setSourceEdits(Object.fromEntries(loadedSources.map(source => [source.id, sourceEditDefaults(source)])))
+      setSavedSettings(settingsResult.data)
       setSettings({
         ...settingsResult.data,
         publishing_mode: settingsResult.data?.publishing_mode || 'manual',
@@ -624,6 +627,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       const { data, error } = await supabase
         .from('newsroom_automation_run_log')
         .select('id,run_type,publishing_mode,status,attempted,drafted,held,error_count,details,created_at')
+        .eq('run_type','editorial_preparation')
         .order('created_at', { ascending: false })
         .limit(10)
       if (error) throw error
@@ -644,8 +648,10 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     let active = true
     let refreshing = false
     let realtimeConnected = false
+    let lastRefreshAt = 0
     const refreshOperations = async () => {
-      if (!active || refreshing || document.visibilityState === 'hidden') return
+      if (!active || refreshing || document.visibilityState === 'hidden' || Date.now() - lastRefreshAt < 15_000) return
+      lastRefreshAt = Date.now()
       refreshing = true
       try {
         await Promise.allSettled([
@@ -1938,14 +1944,15 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         editorial_auto_enabled: Boolean(previous.editorial_auto_enabled),
         editorial_interval_minutes: editorialInterval
       }) : previous)
-      const savedMessages = ['Preferences saved.']
+      setSavedSettings({ ...settings, approval_mode: settings.publishing_mode, fetch_interval_minutes: fetchInterval, editorial_interval_minutes: editorialInterval })
+      const savedMessages = ['Publishing settings saved.']
       savedMessages.push(settings.automation_enabled
-        ? `Scheduled RSS collection is enabled with a ${fetchInterval}-minute interval once its Supabase cron job is configured.`
+        ? `Scheduled RSS collection is enabled with a ${fetchInterval}-minute interval in the saved server configuration.`
         : 'RSS collection is disabled.')
       savedMessages.push(settings.editorial_auto_enabled
-        ? `Scheduled AI editorial preparation is enabled with a ${editorialInterval}-minute interval once its separate Supabase cron job is configured; it operates independently of RSS collection.`
+        ? `Scheduled AI editorial preparation is enabled with a ${editorialInterval}-minute interval in the saved server configuration.`
         : 'Scheduled AI editorial preparation is disabled.')
-      savedMessages.push(settings.publishing_mode === 'automatic' ? 'Automatic policy saved. Only eligible complete reports can be system-authorized; the due-publication service must be configured separately.' : 'Human approval remains mandatory in this mode.')
+      savedMessages.push(settings.publishing_mode === 'automatic' ? 'Automatic policy saved. Eligible complete reports can be system-authorized; actual publication appears in the routine monitor.' : 'Human approval remains mandatory in this mode.')
       setMessage(savedMessages.join(' '))
     } catch (error) {
       setMessage(`Failed to save preferences: ${error.message}`)
@@ -2116,16 +2123,6 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     }).filter(Boolean)
   }
 
-  const publishedCount = publishingItems.filter(item => item.article_status === 'published').length
-  const scheduledItems = publishingItems.filter(item => item.article_status !== 'published' && item.workflow_status === 'scheduled')
-  const approvedItems = publishingItems.filter(item => item.article_status !== 'published' && item.workflow_status === 'approved')
-  const reviewItems = publishingItems.filter(item => item.article_status !== 'published' && ['pending_review', 'changes_requested'].includes(item.workflow_status))
-  const overdueItems = scheduledItems.filter(item => item.scheduled_at && Date.parse(item.scheduled_at) <= Date.now())
-  const upcomingItems = [...scheduledItems].sort((a, b) => (Date.parse(a.scheduled_at) || 0) - (Date.parse(b.scheduled_at) || 0)).slice(0, 12)
-  const kenyaTime = timestamp => timestamp
-    ? new Date(timestamp).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short' })
-    : 'Not specified'
-
   const nextDraftItem = queue.find(item => item.review_status === 'pending' && !String(item.rewritten_draft || '').trim())
   const workspaceTabs = [
     ['inbox', 'Inbox & Stories', null],
@@ -2142,48 +2139,10 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const fieldStyle = { width: '100%', padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: 8 }
   return (
     <section className="admin-panel" id="news-sources-heading" style={{ padding: 24, marginBottom: 24 }}>
-      <section aria-label="Cloud newsroom automation overview" style={{padding:18,border:'1px solid #c7d2fe',borderRadius:14,marginBottom:18,display:'grid',gap:14,background:'linear-gradient(135deg,#f8faff 0%,#ffffff 100%)'}}>
-        <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:12,flexWrap:'wrap'}}>
-          <div>
-            <span style={{fontSize:11,fontWeight:800,letterSpacing:1.2,color:'#4f46e5'}}>PRIMARY AUTOMATION · SUPABASE CLOUD</span>
-            <h3 style={{margin:'5px 0 4px',fontSize:20,color:'#172554'}}>Cloud newsroom operations</h3>
-            <p style={{margin:0,fontSize:13,color:'#475569'}}>RSS collection and scheduled AI preparation run on Supabase independently of this browser when their server schedules are configured.</p>
-          </div>
-          <button type="button" className="admin-button admin-light" onClick={() => goToWorkspace('settings')}>Automation settings</button>
-        </div>
-        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(165px,1fr))',gap:10}}>
-          <div style={{padding:12,border:'1px solid #dbeafe',borderRadius:10,background:'#fff'}}>
-            <small style={{display:'block',color:'#64748b'}}>RSS collection setting</small>
-            <strong style={{display:'block',fontSize:17,color:settings?.automation_enabled?'#047857':'#b45309'}}>{settings ? (settings.automation_enabled?'Enabled':'Disabled') : 'Loading…'}</strong>
-            <small>Last recorded: {settings?.last_scheduled_fetch_at ? new Date(settings.last_scheduled_fetch_at).toLocaleString() : 'No run recorded'}</small>
-          </div>
-          <div style={{padding:12,border:'1px solid #dbeafe',borderRadius:10,background:'#fff'}}>
-            <small style={{display:'block',color:'#64748b'}}>Cloud AI preparation</small>
-            <strong style={{display:'block',fontSize:17,color:settings?.editorial_auto_enabled?'#047857':'#b45309'}}>{settings ? (settings.editorial_auto_enabled?'Enabled':'Disabled') : 'Loading…'}</strong>
-            <small>Mode: {settings?.publishing_mode || 'Not configured'}</small>
-          </div>
-          <div style={{padding:12,border:'1px solid #dbeafe',borderRadius:10,background:'#fff'}}>
-            <small style={{display:'block',color:'#64748b'}}>Last AI worker run</small>
-            <strong style={{display:'block',fontSize:17,color:settings?.last_editorial_run_status==='success'?'#047857':settings?.last_editorial_run_status==='failed'?'#b91c1c':settings?.last_editorial_run_status==='partial'?'#b45309':'#334155'}}>{settings?.last_editorial_run_status || 'Not recorded'}</strong>
-            <small>{settings?.last_editorial_run_at ? new Date(settings.last_editorial_run_at).toLocaleString() : 'No completed run recorded'}</small>
-          </div>
-          <div style={{padding:12,border:'1px solid #dbeafe',borderRadius:10,background:'#fff'}}>
-            <small style={{display:'block',color:'#64748b'}}>Latest AI execution</small>
-            <strong style={{display:'block',fontSize:17}}>{runLog?.[0] ? `${Number(runLog[0].drafted)||0} initial drafts / briefings` : 'No run logged'}</strong>
-            <small>{runLog?.[0] ? `${Number(runLog[0].held)||0} held · ${Number(runLog[0].error_count)||0} errors` : 'Execution history is empty'}</small>
-            {runLog?.[0] && <small style={{display:'block'}}>Briefings: {runLog[0].details?.briefings_saved ?? 'Not reported'} · Article drafts: {runLog[0].details?.article_drafts_saved ?? 'Not reported'} · Local AI pending: {runLog[0].details?.local_jobs_pending ?? 'Not reported'}</small>}
-            {runLog?.[0] && <small style={{display:'block'}}>Research ready: {runLog[0].details?.research_ready ?? 'Not reported'} · Research held: {runLog[0].details?.research_held ?? 'Not reported'} · Editorial work created: {runLog[0].details?.editorial_work_created ?? 'Not reported'}</small>}
-            {runLog?.[0] && <small style={{display:'block'}}>System-authorized and scheduled: {runLog[0].details?.publication_scheduled ?? 'Not reported'} · Handoffs held: {runLog[0].details?.publication_held ?? 'Not reported'} · Awaiting publication readiness: {runLog[0].details?.publication_awaiting_readiness ?? 'Not reported'}</small>}
-          </div>
-        </div>
-        <div role="status" aria-live="polite" style={{padding:11,borderRadius:9,background:'#eef2ff',fontSize:12,color:'#3730a3'}}>
-          <strong>Important:</strong> Enabled settings do not prove that Supabase Cron is registered or healthy. Verify the RSS and editorial schedules and their execution history in the production verification SQL. AI-assisted source reports are not independently verified. Automatic mode can schedule eligible, attributed reports through the protected publication handoff. The due-time scheduler alone makes it public.
-        </div>
-        <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
-          <span style={{fontSize:12,color:'#475569'}}>Current queue page: {queue.length} loaded · {queuePipeline.awaitingDraft} need drafts · {queuePipeline.awaitingReview} need review · {queuePipeline.approvedUnconverted} approved for conversion.</span>
-        </div>
-      </section>
-      <section aria-label="Local Qwen batch editorial workbench" style={{padding:16,border:'1px solid #cbd5e1',borderRadius:12,marginBottom:20,display:'grid',gap:10,background:'#f8fafc'}}>
+      <PrimeRoutinePublishing settings={savedSettings} runs={runLog} articles={publishingItems}
+        publicationError={publishingError} logError={runLogError} checkedAt={publishingCheckedAt}
+        onSettings={() => goToWorkspace('settings')} />
+      {(workspaceTab === 'bot' || autoBatch.running) && <section aria-label="Local Qwen batch editorial workbench" style={{padding:16,border:'1px solid #cbd5e1',borderRadius:12,marginBottom:20,display:'grid',gap:10,background:'#f8fafc'}}>
         <h4 style={{margin:0}}>Local Qwen workbench — optional browser-based batch</h4>
         <small>This optional workstation tool processes up to five stories sequentially using your local Qwen setup. It requires this browser and computer to remain available. It is separate from the primary Supabase cloud worker shown above. Drafts stay pending; no approval or publication.</small>
         <label><input type="checkbox" checked={batchPolish} disabled={autoBatch.running} onChange={e => setBatchPolish(e.target.checked)}/> Optional final Qwen polish</label>
@@ -2198,17 +2157,17 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         {manualEditorId && <small>An editor is open. Finish processing, save or copy any unsaved work, then refresh the dashboard before starting a batch.</small>}
         <div role="status" aria-live="polite">{autoBatch.message}</div>
         {autoBatch.rows.length > 0 && <div style={{fontSize:13}}><strong>{autoBatch.rows.filter(r=>r.status==='Saved').length} saved · {autoBatch.rows.filter(r=>r.status==='Held').length} held · {autoBatch.rows.filter(r=>r.status==='Failed').length} failed · {autoBatch.rows.filter(r=>['Interrupted','Queued'].includes(r.status)).length} unfinished · {autoBatch.rows.reduce((total,row)=>total+(Number(row.retries)||0),0)} retries</strong>{autoBatch.rows.map(row=><p key={row.id} style={{overflowWrap:'anywhere'}}><strong>{row.status}</strong> — {row.title}{row.retries ? ` · ${row.retries} retry attempt(s)` : ''}{row.detail ? ' · '+row.detail : ''}</p>)}</div>}
-      </section>
+      </section>}
       <div inert={autoBatch.running ? true : undefined}>
       <div className="admin-panel-heading"><div>
-        <h3>The Prime Media · News Centre</h3>
-        <p>Fetch news, research permitted source information, write with Qwen, and save drafts for review.</p>
+        <h3>News Centre</h3>
+        <p>Manage collected stories, editorial drafts and permitted publishers.</p>
       </div></div>
       <div role="status" aria-live="polite" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: '12px 0 16px', padding: '10px 13px', border: '1px solid #cbd5e1', borderRadius: 10, background: '#f8fafc', fontSize: 12, color: '#334155' }}>
         <span><strong>Operations feed:</strong> {operationsRefreshMode === 'realtime' ? 'Realtime connected · 30-second fallback active' : operationsRefreshMode === 'polling' ? 'Automatic refresh every 30 seconds' : 'Connecting…'}</span>
         <span>Last dashboard refresh: {operationsUpdatedAt ? new Date(operationsUpdatedAt).toLocaleTimeString() : 'Waiting for first refresh'}</span>
       </div>
-      <p style={{ fontSize: 13, color: '#475569' }}>Fetch authorized RSS excerpts into a private queue, prepare original editorial reporting and approve its conversion into an unpublished website draft. Manual publishing and scheduling are managed in Editorial Review. AI preparation is private. Human-approved mode requires editorial authorization; automatic mode requires independent system validation and authorization. The preparation worker does not perform that final authorization. Saving an interval does not create its Supabase cron job.</p>
+      <p style={{ fontSize: 13, color: '#475569' }}>Automatic mode proceeds through the protected publishing workflow. Human approval mode keeps drafts private until an editor approves them.</p>
       <div style={{ marginTop: 18, padding: 16, border: '1px solid #cbd5e1', borderRadius: 12, background: '#f8fafc' }}>
         <PrimeProductionStages disabled={queueEditing} onChooseStage={stage => {
           setQueueStatusFilter(stage); goToWorkspace('inbox')
@@ -2263,7 +2222,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                 onChange={() => setSettings(previous => ({ ...previous, publishing_mode: 'automatic' }))}
               />
               <span><strong>Fully automated publishing mode</strong><br />
-                <small>Prepare eligible complete articles using permitted full text or sufficient independently sourced research. Short RSS briefings are not automatically publishable. Source permissions, minimum article length, required media and content integrity must pass before system authorization. The separate due-publication service must also be active.</small>
+                <small>Prepare eligible complete articles using permitted full text or sufficient independently sourced research. Short RSS briefings are not automatically publishable. Source permissions, minimum article length, required media and content integrity must pass before system authorization. The due-publication service publishes authorized articles.</small>
               </span>
             </label>
             <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start' }}>
@@ -2293,7 +2252,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
             {!settings.automated_publisher_available && <p role="alert">Deploy the publication identity migration to enable this setting.</p>}
           </fieldset>
           <p role="status" style={{ margin: 0, padding: 11, borderRadius: 8, background: '#fff7ed', color: '#9a3412', fontSize: 13 }}>
-            RSS collection and scheduled AI preparation use separate server-side schedules. AI preparation is off until explicitly enabled here and deployed in Supabase. The preparation worker creates private drafts; a separate authorization and publication workflow is required.
+            The saved intervals control the background routine. Automatic mode schedules qualified stories; human approval mode stops at the editorial draft.
           </p>
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, background: '#f8fafc' }}>
             <strong style={{ display: 'block', marginBottom: 6 }}>Production routes</strong>
@@ -2588,7 +2547,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                           <div><strong>Relevance signal:</strong> {report.relevanceScore}/100 · {report.relevanceBand}</div>
                           <div><strong>Consistency screen:</strong> {report.consistencyLabel}</div>
                           <div><strong>Evidence links:</strong> {report.urls.length} · <strong>Distinct domains:</strong> {report.distinctDomains.length} · <strong>Additional domains:</strong> {report.additionalDomains.length}</div>
-                          <div><strong>Manual review:</strong> {report.reviewRequired ? 'Recommended — screening warnings found' : 'No local warning detected; editorial verification still required'}</div>
+                          <div><strong>Manual review:</strong> {report.reviewRequired ? 'Screening warnings found' : 'No local warning detected; editorial verification still required'}</div>
                           {report.issues.length > 0 && <ul style={{margin:'2px 0',paddingLeft:20}}>{report.issues.map((issue,index)=><li key={index}>{issue}</li>)}</ul>}
                           {report.anchorChecks.length > 0 && <details>
                             <summary style={{cursor:'pointer',fontWeight:600}}>Review headline/excerpt anchors ({report.anchorChecks.length})</summary>
