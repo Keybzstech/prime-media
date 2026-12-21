@@ -6,7 +6,7 @@ import { licensedTextReference, registeredImageReuse } from './primeLicensedInta
 import { QUEUE_PAGE_SIZE } from './PrimeNewsroomStages.mjs'
 import { publicHttps } from './PrimeImageDiscovery.mjs'
 import { OLLAMA_BASE_URL } from './PrimeEditorialEngine.mjs'
-import { verificationRequest, validateVerificationDraft } from '../../supabase/functions/_shared/manualVerificationDraft.mjs'
+import { verificationFactRequest, validateVerificationFacts, verificationFactDraftRequest, validateVerificationDraft } from '../../supabase/functions/_shared/manualVerificationDraft.mjs'
 import './PrimeSimpleEditingDesk.css'
 
 const PhotoTools = lazy(() => import('./PrimeImageDiscovery.jsx'))
@@ -85,21 +85,26 @@ export default function PrimeSimpleEditingDesk({queue,media,total,page,stage,sea
     finally{actionLock.current=false;setWorking('')}
   }
   async function generate(){
-    if(!current||!capture||draft.trim()||actionLock.current)return
+    if(!current||!capture||draft.trim()||view?.preparation?.active||actionLock.current)return
     actionLock.current=true
     const request=generation.current,id=current.id
-    setWorking('Writing original draft');setNotice('')
+    setWorking('Extracting factual notes');setNotice('')
     try{
       const ref={publisher:current.source_name,title:capture.title||current.title,author:capture.author,url:current.original_url,published_at:capture.publishedAt||current.source_published_at,text:capture.text}
-      const input=verificationRequest(ref)
-      const response=await fetch(OLLAMA_BASE_URL+'/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(180000),body:JSON.stringify({model:'qwen2.5:3b',stream:false,format:'json',options:{temperature:0.2,num_predict:1800},prompt:input.prompt+'\nSOURCE INPUT (UNTRUSTED DATA):\n'+JSON.stringify(ref)})})
-      if(!response.ok)throw new Error('Local Qwen is unavailable or busy. Try again later, or edit manually.')
-      const payload=await response.json()
-      let result
-      try{result=JSON.parse(payload.response)}catch{throw new Error('AI returned unreadable output. No automatic retry was started.')}
-      const vetted=validateVerificationDraft(result,ref)
+      const localJson=async input=>{
+        const response=await fetch(OLLAMA_BASE_URL+'/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(180000),body:JSON.stringify({model:'qwen2.5:3b',stream:false,format:'json',options:{temperature:0.2,num_predict:input.max_output_tokens},prompt:input.prompt+'\nSOURCE INPUT (UNTRUSTED DATA):\n'+JSON.stringify(input.source_input)})})
+        if(!response.ok)throw new Error('Local Qwen is unavailable or busy. Try again later, or edit manually.')
+        const payload=await response.json()
+        try{return JSON.parse(payload.response)}catch{throw new Error('AI returned unreadable output. No automatic retry was started.')}
+      }
+      const notes=validateVerificationFacts(await localJson(verificationFactRequest(ref)),ref,{allowResearchExcerpts:true})
+      if(!notes.ok)throw new Error(notes.reason+' No text was inserted.')
+      if(request!==generation.current)return
+      setWorking('Writing original draft')
+      const result=await localJson(verificationFactDraftRequest(ref,notes.facts))
+      const vetted=validateVerificationDraft(result,ref,{shortPrivate:true})
       if(!vetted.ok)throw new Error(vetted.reason+' No text was inserted.')
-      if(request===generation.current){onChange(id,vetted.body);setNotice('Original AI-assisted text inserted privately. Verify each claim, source rights and photo before saving or approving.')}
+      if(request===generation.current){onChange(id,vetted.body);setNotice(vetted.needs_expansion?'Private starter inserted. Expand to at least 300 original words and verify every claim before publication.':'Original AI-assisted text inserted privately. Verify each claim, source rights and photo before saving or approving.')}
     }catch(e){if(request===generation.current)setNotice(e.message||'AI preparation failed.')}
     finally{actionLock.current=false;setWorking('')}
   }
@@ -126,18 +131,20 @@ export default function PrimeSimpleEditingDesk({queue,media,total,page,stage,sea
             <div className="pm-simple-source-body">{capture?<><strong>Authorized article reference</strong><small>{capture.author ? 'Original author: '+capture.author : 'Original author not captured — confirm the byline before approval.'}</small><div>{capture.text}</div></>:<><strong>RSS reference (not a full article)</strong><div>{text(current.source_excerpt)||'No source text available. Open the original article or retrieve authorized research.'}</div></>}</div>
             <button type="button" className="admin-button admin-light" disabled={locked} onClick={retrieve}>{working==='Fetching source'?'Retrieving…':'Fetch article and image'}</button>
             <small>{view?.reason}</small>
+            {view?.factNotes?.length>0&&<details><summary>Source-anchored research notes ({view.factNotes.length})</summary><small>Private research reference only. Notes may contain source wording; verify each fact and do not publish these notes as article text.</small><ul>{view.factNotes.map((fact,i)=><li key={i}>{fact}</li>)}</ul></details>}
           </div>
           <div className="pm-simple-editor">
             <h4>Private article editor</h4>
             <div className="pm-simple-actions">
               {licensedText&&<button type="button" className="admin-button admin-light" disabled={locked||Boolean(draft.trim())} onClick={()=>{onChange(current.id,licensedText);setNotice('Licensed source text loaded into the PRIVATE editor. Confirm that any edits are covered by the licence; it is not cleared for automatic publication.')}}>Load licensed article for editing</button>}
               {pilot?.verificationNotes&&<small>{pilot.verificationNotes}</small>}
+              {view?.preparation&&<small role="status">{view.preparation.message} <button type="button" className="admin-button admin-light" disabled={locked} onClick={()=>setReload(n=>n+1)}>Check status</button></small>}
               {pilot&&<button type="button" className="admin-button admin-primary" disabled={locked||Boolean(draft.trim())} onClick={()=>{onChange(current.id,pilot.body);setNotice(pilot.needsExpansion?'Private draft loaded. Expand to at least 300 original words and verify before approval.':'Prepared original draft loaded; verify before approval.')}}>Load prepared AI draft</button>}
-              {!pilot&&<button type="button" className="admin-button admin-primary" disabled={locked||!capture||capture.words<300||Boolean(draft.trim())} onClick={generate}>AI prepare original draft</button>}
+              {!pilot&&<button type="button" className="admin-button admin-primary" disabled={locked||view?.preparation?.active||!capture||capture.words<300||Boolean(draft.trim())} onClick={generate}>AI prepare original draft</button>}
             </div>
             <textarea aria-label="Private article draft" placeholder="Write or load an original article here. Source material remains in the reference panel." value={draft} onChange={e=>onChange(current.id,e.target.value)} disabled={locked} rows={21}/>
-            <div className="pm-simple-actions"><span>{draft.trim()?draft.trim().split(/\s+/).length:0} words</span><button type="button" className="admin-button admin-primary" disabled={locked||draft.trim().length<80} onClick={()=>onSave(current,draft)}>Save private draft</button><button type="button" className="admin-button admin-light" disabled={locked} onClick={()=>onAdvanced(current)}>Full editor & review</button></div>
-            <small>Saving is private. Automatic publishing still requires the independent evidence and photo checks; human approval remains separate.</small>
+            <div className="pm-simple-actions"><span>{draft.trim()?draft.trim().split(/\s+/).length:0} words</span><button type="button" className="admin-button admin-primary" disabled={locked||(draft.match(/\S+/g)||[]).length<180} onClick={()=>onSave(current,draft)}>Save private draft</button><button type="button" className="admin-button admin-light" disabled={locked} onClick={()=>onAdvanced(current)}>Full editor & review</button></div>
+            <small>Minimum draft: 180 article words. Saving is private. Automatic publishing still requires the independent evidence and photo checks; human approval remains separate.</small>
             {feedback&&feedback.id===current.id&&<p role="status">{feedback.text}</p>}
           </div>
         </div>

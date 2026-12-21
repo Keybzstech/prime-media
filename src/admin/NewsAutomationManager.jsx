@@ -1293,8 +1293,10 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   async function saveManualDraft(item, suppliedText = null, entryType = 'manual', batchNotes = '') {
     if (manualSavingId || fetching || saving || reviewBusyId || preparingId || convertingId) return
     const content = String(suppliedText == null ? manualDrafts[item.id] || '' : suppliedText).trim()
-    if (content.length < 80) {
-      setDraftFeedback({ id: item.id, type: 'error', text: 'Write at least 80 characters of original, fact-checked editorial content before saving.' })
+    const creditLine=String(item.attribution_text||'').trim()
+    const bodyForCount=creditLine && content.endsWith('\n\n'+creditLine) ? content.slice(0,-creditLine.length).trim() : content
+    if ((bodyForCount.match(/\S+/g)||[]).length < 180) {
+      setDraftFeedback({ id: item.id, type: 'error', text: 'Write at least 180 article words before saving an editorial draft; source credit does not count.' })
       return
     }
     // A research pack is an outline, not a verified news story. Never let
@@ -2885,7 +2887,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                       </div>
                     })()}
                     <div><button type="button" className="admin-button admin-primary"
-                      disabled={Boolean(manualSavingId) || (manualDrafts[item.id] || '').trim().length < 80}
+                      disabled={Boolean(manualSavingId) || ((manualDrafts[item.id] || '').match(/\S+/g)||[]).length < 180}
                       onClick={() => saveManualDraft(item)}>
                       {manualSavingId === item.id ? 'Saving editorial draft…' : hasDraft ? 'Save changes to pending draft' : 'Save editorial draft (pending review)'}
                     </button></div>

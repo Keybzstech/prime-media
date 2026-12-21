@@ -40,12 +40,21 @@ export function savedResearchView(row, source) {
   let pilot = null
   if (candidate?.status === 'manual_context_draft_only' &&
       candidate.review_required === true && candidate.auto_gate_unchanged === true &&
-      clean(candidate.body) && (words(candidate.body) >= 300 || (candidate.screening_version === 2 && candidate.needs_expansion === true && words(candidate.body) >= 240)) &&
+      clean(candidate.body) && (words(candidate.body) >= 300 || (candidate.screening_version === 2 && candidate.needs_expansion === true && words(candidate.body) >= (candidate.generation_version===4?180:240))) &&
       clean(candidate.body) !== text && !text.includes(clean(candidate.body))) {
     pilot = { headline: clean(candidate.headline), body: clean(candidate.body), words: words(candidate.body), needsExpansion: words(candidate.body)<300, verificationNotes: clean(candidate.verification_notes), category: clean(candidate.category), preparedAt: clean(candidate.prepared_at) }
   }
+  const progress=evidence.manual_verification_result
+  const preparation=pilot?null:progress?.status==='preparing_private'
+    ? {active:true,message:progress.stage==='draft'?'Background AI is writing from checked factual notes.':'Background AI is extracting factual notes.'}
+    : progress?.status==='screened_out'
+      ? {active:false,message:'AI draft held for editorial review: '+(clean(progress.reason)||'Quality checks did not pass.')}
+      : null
+  const savedNotes=evidence.manual_fact_notes
+  const factNotes=savedNotes?.status==='research_reference_only' && savedNotes.review_required===true && Array.isArray(savedNotes.notes)
+    ? savedNotes.notes.filter(x=>typeof x==='string' && x.trim()).slice(0,14) : []
   return {
-    capture, pilot,
+    capture, pilot, preparation, factNotes,
     reason: row.research_status === 'candidate_ready'
       ? 'Recorded evidence-ready status; current permissions and evidence must still be checked by the drafting endpoint.'
       : 'Research held or pending. Use this reference for private editing; it does not qualify the story for automated drafting or publication.'

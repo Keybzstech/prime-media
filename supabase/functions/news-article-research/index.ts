@@ -7,7 +7,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { parseHTML } from 'npm:linkedom@0.18.12'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
-import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey, groupResearchMatches, is360InfoArticle, info360ArticleAllowed, retainedResearchEvidence } from '../_shared/freeResearch.mjs'
+import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey, groupResearchMatches, is360InfoArticle, info360ArticleAllowed, retainedResearchEvidence, recentPrimaryResearchPage } from '../_shared/freeResearch.mjs'
 
 import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount, isSubstantiveDuplicate } from '../_shared/researchEligibility.mjs'
 import { publisherFeedExcerpt, feedPublicationTimestamp, resolveRegisteredArticle } from '../_shared/publishingFeedIntake.mjs'
@@ -371,6 +371,16 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
   })
   const groups = groupResearchMatches(eligible,5)
   const picked = groups.flat() as typeof matches
+  // Batch-load only the already selected exact URLs. Reuse recent complete
+  // authorized primary captures rather than fetch a publisher repeatedly.
+  const captureUrls = [...new Set(picked.filter(match=>canExtractResearchText(match.source) && !requiresArticleLicense(match.story.url)).map(match=>match.story.url))]
+  const recentCaptures = captureUrls.length ? await db.from('newsroom_ingestion_queue')
+    .select('source_id,original_url,review_status,source_published_at,research_evidence')
+    .in('original_url',captureUrls).neq('review_status','rejected')
+    .eq('research_evidence->primary_source->>capture_status','visible_body_captured')
+    .order('research_attempted_at',{ascending:false,nullsFirst:false}).limit(20) : {data:[],error:null}
+  const capturedRows=recentCaptures.error?[]:recentCaptures.data||[]
+  let reusedCaptures=0
   // At most two links per authorized publisher; retain valid candidates for
   // final registry/independence assessment rather than dropping alternatives early.
   const results = await Promise.all(picked.map(async match => {
@@ -387,7 +397,9 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
         const pageUrl = permittedUrl(match.story.url)
         const homepage = permittedUrl(match.source.source_homepage)
         if (pageUrl && homepage && hostKey(pageUrl) === hostKey(homepage)) {
-          const page = await fetchCleanArticle(pageUrl,match.source)
+          const cached = capturedRows.map(row=>recentPrimaryResearchPage(row,match.source,pageUrl.href)).find(Boolean)
+          const page = cached || await fetchCleanArticle(pageUrl,match.source)
+          if(cached) reusedCaptures++
           const pageDate = Date.parse(page.published_at)
           const eventDate = Date.parse(String(item.source_published_at || ''))
           const fit = relevance(page.title, '', words(String(item.title || '')))
@@ -408,6 +420,7 @@ async function independentResearch(db: ReturnType<typeof createClient<any>>, ite
       published_at: evidencePublishedAt, author: evidenceAuthor || undefined, evidence_type: evidenceType, text: evidenceType === 'authorized_article_text' ? evidenceText : evidenceText.slice(0,1800), matching_terms: match.matched,...bodyMetadata }
   }))
   const usable = results.filter((result): result is NonNullable<typeof result> => result !== null)
+  if(reusedCaptures) limitations.push(`Reused ${reusedCaptures} recent exact publisher capture(s); current registry, date, relevance and independence checks still apply.`)
   limitations.push(`Authorized extraction candidates: ${picked.filter(match => canExtractResearchText(match.source)).length}; accepted article references: ${usable.filter(result => result.evidence_type === 'authorized_article_text').length}.`)
   return usable
 }
