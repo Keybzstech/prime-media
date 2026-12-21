@@ -11,7 +11,7 @@ import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRe
 
 import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount, isSubstantiveDuplicate } from '../_shared/researchEligibility.mjs'
 import { publisherFeedExcerpt, feedPublicationTimestamp, resolveRegisteredArticle } from '../_shared/publishingFeedIntake.mjs'
-import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT } from '../_shared/fullArticleExtraction.mjs'
+import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT, primaryArticleReference } from '../_shared/fullArticleExtraction.mjs'
 
 type Row = Record<string, unknown>
 type NewsSource = {
@@ -710,7 +710,7 @@ Deno.serve(async req => {
     independent = assessed.accepted.filter((item: any) => !primary || !isSubstantiveDuplicate(item.text, primary.cleaned)) as ResearchSource[]
     for (const rejection of [...registryChecked.rejected, ...assessed.rejected]) limitations.push(`Evidence rejected: ${rejection.reason}`)
     // Count words in the source evidence itself, not the research-pack headings or checklist.
-    const primaryEvidence = primary ? {source_id:source.id,publisher:String(item.source_name),url:original.toString(),evidence_type:'authorized_primary_article_text',text:primary.cleaned,title:primary.title,published_at:primary.published_at || String(item.source_published_at),domain:hostKey(original),image_candidate:permittedUrl(primary.image_candidate)?.href || null} : null
+    const primaryEvidence = primaryArticleReference(primary,{sourceId:source.id,publisher:String(item.source_name),originalUrl:original.toString(),domain:hostKey(original),retrievedAt:new Date().toISOString(),imageCandidate:permittedUrl(primary?.image_candidate)?.href || null})
     const rssEvidence = evidenceWordCount(String(item.source_excerpt || '')) >= 25 && homepage && hostKey(homepage)===hostKey(original) && Number.isFinite(Date.parse(String(item.source_published_at))) ? {source_id:source.id,publisher:String(item.source_name),url:String(item.original_url),evidence_type:'approved_rss_excerpt',text:String(item.source_excerpt),title:String(item.title),published_at:String(item.source_published_at),domain:hostKey(original)} : null
     const originReference = primaryEvidence || rssEvidence
     const blogSources = [...(originReference ? [originReference] : []), ...independent].slice(0,20)

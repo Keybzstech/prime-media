@@ -93,3 +93,15 @@ export function approvedRedirect(current,location) {
 }
 
 
+
+// Carry provenance already established by the extractor. Missing bylines/dates
+// remain missing rather than substituting RSS metadata for page metadata.
+export function primaryArticleReference(primary, {sourceId,publisher,originalUrl,domain,retrievedAt,imageCandidate}) {
+  if(!primary)return null
+  const author=norm(primary.author)
+  return {source_id:sourceId,publisher,url:originalUrl,evidence_type:'authorized_primary_article_text',
+    text:primary.cleaned,title:primary.title,author:author||null,author_status:author?'captured':'unrecorded',
+    published_at:norm(primary.published_at)||null,domain,image_candidate:imageCandidate||null,
+    capture_status:primary.capture_status,paragraph_count:primary.paragraph_count,
+    captured_paragraphs:primary.captured_paragraphs,retrieved_at:retrievedAt,metadata_version:1}
+}

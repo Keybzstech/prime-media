@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { privateVerificationMode, retainPrivateSourceContext, verificationReference, validateVerificationDraft, formatPrivateDraft, isLegacyFormatRejection } from '../supabase/functions/_shared/manualVerificationDraft.mjs'
+import { privateVerificationMode, retainPrivateSourceContext, verificationReference, validateVerificationDraft, formatPrivateDraft, isLegacyFormatRejection, verificationRequest } from '../supabase/functions/_shared/manualVerificationDraft.mjs'
 import { savedResearchView } from '../src/admin/primeSavedResearch.mjs'
 const mode = publishing_mode=>({publishing_mode,approval_mode:publishing_mode,editorial_auto_enabled:true,ai_primary_provider:'ollama',ai_primary_model:'qwen2.5:3b'})
 const publisher={id:'s',enabled:true,usage_permission:'approved',rights_status:'partial',full_text_research_allowed:true,rights_reference:'research agreement',source_homepage:'https://news.example.org'}
@@ -109,4 +109,19 @@ test('formatting failures are eligible for exactly one recheck, not repeated AI 
  const row={...candidate,research_evidence:{primary_source:primary,manual_verification_result:old,research_summary:{gate:'held'}}}
  assert.ok(verificationReference(row,publisher))
  assert.equal(verificationReference({...row,research_evidence:{...row.research_evidence,manual_verification_result:{...old,screening_version:2}}},publisher),null)
+})
+
+test('confirmed missing bylines are usable only as explicit private verification references',()=>{
+ const missing={...primary,author:null,author_status:'unrecorded',metadata_version:1}
+ const row={...candidate,research_evidence:{primary_source:missing,research_summary:{gate:'held'}}}
+ const ref=verificationReference(row,publisher)
+ assert.ok(ref)
+ assert.equal(ref.author,null)
+ assert.equal(verificationReference({...row,research_evidence:{...row.research_evidence,primary_source:{...missing,metadata_version:undefined}}},publisher),null)
+ assert.equal(verificationReference({...row,research_evidence:{...row.research_evidence,primary_source:{...missing,published_at:null}}},publisher),null)
+ assert.equal(verificationReference({...row,research_evidence:{...row.research_evidence,primary_source:{...missing,capture_status:'pagination_detected'}}},publisher),null)
+ assert.equal(verificationReference({...row,full_text_permission:'approved'},publisher),null)
+ assert.match(verificationRequest(ref).prompt,/Do not invent a byline/)
+ assert.match(verificationRequest(ref).prompt,/eight consecutive source words/)
+ assert.doesNotMatch(verificationRequest(ref,true).prompt,/eight consecutive source words/)
 })

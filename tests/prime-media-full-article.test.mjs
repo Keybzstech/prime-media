@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {collectArticleBody,selectArticleBody,accessRestricted,sameArticlePage,approvedRedirect,ARTICLE_BODY_LIMIT} from '../supabase/functions/_shared/fullArticleExtraction.mjs'
+import {collectArticleBody,selectArticleBody,accessRestricted,sameArticlePage,approvedRedirect,ARTICLE_BODY_LIMIT,primaryArticleReference} from '../supabase/functions/_shared/fullArticleExtraction.mjs'
 const paragraph=(text,nested=false)=>({textContent:text,querySelector:()=>nested?{}:null})
 const root=(paragraphs,paged=false)=>({querySelectorAll:()=>paragraphs,querySelector:()=>paged?{}:null})
 const doc=(selectors={},scripts=[],restricted=false)=>({querySelectorAll:s=>s==='script[type="application/ld+json"]'?scripts:selectors[s]||[],querySelector:()=>restricted?{}:null})
@@ -72,4 +72,24 @@ test('verified Global Voices entry template works only for that publisher',()=>{
  const page=doc({'.full-article .entry':[root(paragraphs)]})
  assert.equal(selectArticleBody(page,false,ARTICLE_BODY_LIMIT,'globalvoices.org').selector,'.full-article .entry')
  assert.throws(()=>selectArticleBody(page,false,ARTICLE_BODY_LIMIT,'other.example'),/article body/)
+})
+
+test('primary source handoff preserves exact capture metadata and does not invent a byline or date',()=>{
+ const base={sourceId:'source-a',publisher:'Publisher A',originalUrl:url,domain:'publisher.example',retrievedAt:'2026-12-21T10:20:00Z',imageCandidate:'https://publisher.example/image.jpg'}
+ const primary={cleaned:'A verified body.',title:'Story title',author:'Named Reporter',published_at:'2026-12-21T08:00:00Z',capture_status:'visible_body_captured',paragraph_count:9,captured_paragraphs:9}
+ const ref=primaryArticleReference(primary,base)
+ assert.equal(ref.author,'Named Reporter')
+ assert.equal(ref.author_status,'captured')
+ assert.equal(ref.capture_status,'visible_body_captured')
+ assert.equal(ref.captured_paragraphs,9)
+ assert.equal(ref.paragraph_count,9)
+ assert.equal(ref.metadata_version,1)
+ assert.equal(ref.evidence_type,'authorized_primary_article_text')
+ assert.equal(ref.url,url)
+ const missing=primaryArticleReference({...primary,author:'',published_at:'',capture_status:'pagination_detected'},base)
+ assert.equal(missing.author,null)
+ assert.equal(missing.author_status,'unrecorded')
+ assert.equal(missing.published_at,null)
+ assert.equal(missing.capture_status,'pagination_detected')
+ assert.equal(primaryArticleReference(null,base),null)
 })

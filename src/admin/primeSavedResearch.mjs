@@ -42,7 +42,7 @@ export function savedResearchView(row, source) {
       candidate.review_required === true && candidate.auto_gate_unchanged === true &&
       clean(candidate.body) && (words(candidate.body) >= 300 || (candidate.screening_version === 2 && candidate.needs_expansion === true && words(candidate.body) >= 240)) &&
       clean(candidate.body) !== text && !text.includes(clean(candidate.body))) {
-    pilot = { headline: clean(candidate.headline), body: clean(candidate.body), words: words(candidate.body), needsExpansion: words(candidate.body)<300, category: clean(candidate.category), preparedAt: clean(candidate.prepared_at) }
+    pilot = { headline: clean(candidate.headline), body: clean(candidate.body), words: words(candidate.body), needsExpansion: words(candidate.body)<300, verificationNotes: clean(candidate.verification_notes), category: clean(candidate.category), preparedAt: clean(candidate.prepared_at) }
   }
   return {
     capture, pilot,

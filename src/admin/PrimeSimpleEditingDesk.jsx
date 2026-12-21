@@ -123,7 +123,7 @@ export default function PrimeSimpleEditingDesk({queue,media,total,page,stage,sea
             {(imageUrl(current,media)||sourcePhoto)&&<img className="pm-simple-source-photo" src={imageUrl(current,media)||sourcePhoto} referrerPolicy="no-referrer" loading="lazy" alt={imageUrl(current,media)?'Verified selected photo':'Original publisher photograph for private reference'} onError={e=>{e.currentTarget.style.display='none'}}/>}
             <p className="pm-simple-caption">{imageUrl(current,media)?'Selected verified photograph':sourcePhoto?(imageReuse?'Original source photo · registered reuse permission; verify credit and specific image rights before attaching.':'Original source photo · research reference only.'):'No source photograph retrieved yet.'}</p>
             {publicHttps(current.original_url)&&<a href={publicHttps(current.original_url)} target="_blank" rel="noopener noreferrer">Open original article</a>}
-            <div className="pm-simple-source-body">{capture?<><strong>Authorized article reference</strong><div>{capture.text}</div></>:<><strong>RSS reference (not a full article)</strong><div>{text(current.source_excerpt)||'No source text available. Open the original article or retrieve authorized research.'}</div></>}</div>
+            <div className="pm-simple-source-body">{capture?<><strong>Authorized article reference</strong><small>{capture.author ? 'Original author: '+capture.author : 'Original author not captured — confirm the byline before approval.'}</small><div>{capture.text}</div></>:<><strong>RSS reference (not a full article)</strong><div>{text(current.source_excerpt)||'No source text available. Open the original article or retrieve authorized research.'}</div></>}</div>
             <button type="button" className="admin-button admin-light" disabled={locked} onClick={retrieve}>{working==='Fetching source'?'Retrieving…':'Fetch article and image'}</button>
             <small>{view?.reason}</small>
           </div>
@@ -131,6 +131,7 @@ export default function PrimeSimpleEditingDesk({queue,media,total,page,stage,sea
             <h4>Private article editor</h4>
             <div className="pm-simple-actions">
               {licensedText&&<button type="button" className="admin-button admin-light" disabled={locked||Boolean(draft.trim())} onClick={()=>{onChange(current.id,licensedText);setNotice('Licensed source text loaded into the PRIVATE editor. Confirm that any edits are covered by the licence; it is not cleared for automatic publication.')}}>Load licensed article for editing</button>}
+              {pilot?.verificationNotes&&<small>{pilot.verificationNotes}</small>}
               {pilot&&<button type="button" className="admin-button admin-primary" disabled={locked||Boolean(draft.trim())} onClick={()=>{onChange(current.id,pilot.body);setNotice(pilot.needsExpansion?'Private draft loaded. Expand to at least 300 original words and verify before approval.':'Prepared original draft loaded; verify before approval.')}}>Load prepared AI draft</button>}
               {!pilot&&<button type="button" className="admin-button admin-primary" disabled={locked||!capture||capture.words<300||Boolean(draft.trim())} onClick={generate}>AI prepare original draft</button>}
             </div>
