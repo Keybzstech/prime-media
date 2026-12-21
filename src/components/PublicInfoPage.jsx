@@ -20,6 +20,7 @@ const PAGES = {
     title: 'Corrections Policy',
     description: 'How readers can report factual errors and how THE PRIME MEDIA handles corrections.'
   },
+  advertise: { title: 'Advertise with THE PRIME MEDIA', description: 'Advertising enquiries and sponsored placement opportunities at THE PRIME MEDIA.' },
   contact: {
     title: 'Contact THE PRIME MEDIA',
     description: 'Contact information for THE PRIME MEDIA publisher and newsroom.'
@@ -34,6 +35,7 @@ function PageLinks() {
       <a href="/editorial-standards/">Editorial standards</a>
       <a href="/corrections/">Corrections</a>
       <a href="/contact/">Contact</a>
+      <a href="/advertise/">Advertise</a>
     </nav>
   )
 }
@@ -120,6 +122,16 @@ export default function PublicInfoPage({ page }) {
               <p>THE PRIME MEDIA aims to correct material factual errors clearly and promptly. When a correction is made, the article should explain what was corrected and when, without changing publication dates merely to make an older story appear new.</p>
               <p>Readers who identify a possible factual error can contact the newsroom using the details on our <a href="/contact/">Contact page</a>. Please include the article URL, the passage in question and any supporting evidence.</p>
               {CONTACT_EMAIL ? <p>Email: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p> : <p>Publisher contact details must be configured before this page can receive correction requests.</p>}
+            </>
+          )}
+          {page === 'advertise' && (
+            <>
+              <p>Prime Media offers advertising placements alongside its public reporting and invites enquiries from businesses, organisations and community partners.</p>
+              <h2>Advertising enquiries</h2>
+              <p>Include your business name, campaign dates, creative format, preferred placement and contact details. The newsroom will confirm available inventory, terms and pricing before accepting a booking.</p>
+              {CONTACT_EMAIL ? <p><a href={`mailto:${CONTACT_EMAIL}?subject=Prime%20Media%20advertising%20enquiry`}>Email the advertising desk</a></p> : <p>Advertising bookings are not available online yet. Please check the <a href="/contact/">contact page</a> for publisher updates.</p>}
+              <h2>Editorial independence</h2>
+              <p>Advertising must be clearly identified. Paid placement does not purchase favourable news coverage or change editorial decisions.</p>
             </>
           )}
           {page === 'contact' && (

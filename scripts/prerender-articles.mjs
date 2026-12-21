@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import { buildPublicSeo, safeJsonLd } from '../src/lib/publicSeo.mjs'
 import { publicSummary } from '../src/lib/publicArticleContent.mjs'
+import { buildPublicCatalogue } from '../src/lib/publicCatalogue.mjs'
+import { NEWS_SECTIONS, sectionPath } from '../src/lib/publicDiscovery.mjs'
+import { normalizeArticleCategory } from '../src/lib/primeCategories.mjs'
+import { articlePath } from '../src/lib/publicRoutes.mjs'
 
 const projectRoot = process.cwd()
 const distDir = path.join(projectRoot, 'dist')
@@ -138,7 +142,7 @@ async function fetchPublishedArticles() {
     const response = await fetch(endpoint, {
       headers: {
         apikey: publishableKey,
-        Authorization: `Bearer ${publishableKey}`,
+        ...(publishableKey.startsWith('eyJ') ? { Authorization: `Bearer ${publishableKey}` } : {}),
         Accept: 'application/json',
         'Cache-Control': 'no-cache'
       }
@@ -164,7 +168,7 @@ async function fetchPublishedArticles() {
     view.searchParams.set('article_id', 'in.(' + missing.slice(offset, offset + 50).map(row => row.id).join(',') + ')')
     try {
       const response = await fetch(view, {
-        headers: { apikey: publishableKey, Authorization: `Bearer ${publishableKey}`, Accept: 'application/json' }
+        headers: { apikey: publishableKey, ...(publishableKey.startsWith('eyJ') ? { Authorization: `Bearer ${publishableKey}` } : {}), Accept: 'application/json' }
       })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       for (const media of await response.json()) {
@@ -204,6 +208,25 @@ async function main() {
 
   const baseHtml = await fs.readFile(indexPath, 'utf8')
   const articles = await fetchPublishedArticles()
+  const files = buildPublicCatalogue(articles.map(row => ({...row, summary:publicSummary(row.summary)})), origin)
+  for (const [name, content] of Object.entries(files)) await fs.writeFile(path.join(distDir,name),content,'utf8')
+  const feedLink = '<link rel="alternate" type="application/rss+xml" title="Prime Media RSS" href="/feed.xml" />'
+  const catalogueHtml = baseHtml.replace('</head>', feedLink + '\n</head>')
+  for (const category of NEWS_SECTIONS) {
+    const canonical = origin + sectionPath(category)
+    const title = category === 'All News' ? 'THE PRIME MEDIA | Independent news. Informed communities.' : category + ' news | THE PRIME MEDIA'
+    const rows = articles.filter(row => category === 'All News' || normalizeArticleCategory(row.category) === category)
+    const safeRows = rows.filter(row => String(row.slug || row.id || '').trim() && !/[\\/]/.test(String(row.slug || row.id)))
+    const links = safeRows.slice(0,48).map(row => '<li><a href="' + escapeHtml(articlePath(row)) + '">' + escapeHtml(row.title) + '</a></li>').join('')
+    const nav = NEWS_SECTIONS.map(c => '<a href="' + sectionPath(c) + '">' + escapeHtml(c) + '</a>').join(' · ')
+    const markup = '<noscript><main><h1>' + escapeHtml(title) + '</h1><nav>' + nav + '</nav><ul>' + links + '</ul><a href="/edition/">Daily ePaper</a></main></noscript>'
+    const sectionHtml = catalogueHtml.replace(/<title>[\s\S]*?<\/title>/i,'<title>'+escapeHtml(title)+'</title>')
+      .replace('</head>','<link rel="canonical" href="'+escapeHtml(canonical)+'" />\n</head>').replace('</body>',markup+'\n</body>')
+    const output = path.join(distDir,sectionPath(category).replace(/^\//,''))
+    await fs.mkdir(output,{recursive:true})
+    await fs.writeFile(path.join(output,'index.html'),sectionHtml,'utf8')
+  }
+  console.log('[prerender] Generated public sitemap, news sitemap, RSS and section discovery pages.')
   if (!articles.length) {
     // An empty published article catalogue is valid before publication.
     console.warn('[prerender] No public published articles found; no article pages generated.')
@@ -235,7 +258,7 @@ async function main() {
     const encodedSlug = encodeURIComponent(slug)
     const outputDir = path.join(distDir, 'news', encodedSlug)
     await fs.mkdir(outputDir, { recursive: true })
-    await fs.writeFile(path.join(outputDir, 'index.html'), addSeoHead(baseHtml, seo, article, origin), 'utf8')
+    await fs.writeFile(path.join(outputDir, 'index.html'), addSeoHead(catalogueHtml, seo, article, origin), 'utf8')
     generated += 1
   }
 

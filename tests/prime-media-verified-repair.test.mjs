@@ -32,5 +32,6 @@ test('source image is labelled as a reference and latest-news navigation does no
   const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')
   assert.match(manager,/Source image reference · not licensed for publication/)
   assert.doesNotMatch(app,/href=["']#live-news["']/)
-  assert.match(app,/selectCategory\('All News'\)/)
+  assert.match(app,/href=\{sectionPath\(item\)\}/)
+  assert.match(app,/item === 'All News' \? 'Home'/)
 })

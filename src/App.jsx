@@ -1,17 +1,21 @@
 import { lazy, Suspense, useEffect, useMemo, useCallback, useState } from 'react'
 import { supabase } from './supabaseClient'
-import { CATEGORIES, useLiveArticles } from './data/articles'
+import { useLiveArticles, fetchArticleBody } from './data/articles'
 import TrackedAdvertisement from './components/TrackedAdvertisement.jsx'
 import ArticlePhoto from './components/ArticlePhoto.jsx'
 import DOMPurify from 'dompurify'
 import { sanitizePublicArticleBody, summaryRepeatsBody } from './lib/publicArticleContent.mjs'
-import { articlePath, readArticleRoute, findArticleForRoute } from './lib/publicRoutes.mjs'
+import { articlePath, findArticleForRoute } from './lib/publicRoutes.mjs'
 import { selectRelatedArticles } from './lib/relatedArticles.mjs'
 import { buildPublicSeo, safeJsonLd } from './lib/publicSeo.mjs'
 import { formatPublishedDate } from './lib/articlePresentation.mjs'
 import { readSavedIds, toggleSavedId, READING_LIST_EVENT, isOrdinaryArticleClick } from './lib/readingList.mjs'
 import './App.css'
 import './styles/primeMedia2026.css'
+import './styles/primeMediaLaunch.css'
+import DailyEdition from './components/DailyEdition.jsx'
+import { statisticsAllowed, setStatisticsPreference, readershipIdentity } from './lib/readerStatistics.mjs'
+import { NEWS_SECTIONS, sectionPath, editionPath, readPublicRoute, filterPublicStories, availableEditions } from './lib/publicDiscovery.mjs'
 
 const AdminDashboard = lazy(() => import('./admin/AdminDashboard.jsx'))
 const StaffAcceptInvitation = lazy(() => import('./staff/StaffAcceptInvitation.jsx'))
@@ -42,6 +46,9 @@ function SiteNavigation({
   categories = [],
   activeCategory = 'All News',
   onSelectCategory,
+  onEdition,
+  onReadingList,
+  routeKind,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -70,21 +77,20 @@ function SiteNavigation({
           className={menuOpen ? 'nav-items show' : 'nav-items'}
         >
           {categories.map((item) => (
-            <button
-              type="button"
+            <a
+              href={sectionPath(item)}
               key={item}
               className={activeCategory === item ? 'active' : ''}
               aria-current={activeCategory === item ? 'page' : undefined}
-              onClick={() => selectCategory(item)}
+              onClick={event => { if (isOrdinaryArticleClick(event)) { event.preventDefault(); selectCategory(item) } }}
             >
               {item === 'All News' ? 'Home' : item}
-            </button>
+            </a>
           ))}
         </div>
         <div className="nav-utility-links">
-          <button type="button" onClick={() => selectCategory('All News')}>Latest news</button>
-          <a href="/about/" onClick={closeMenu}>About</a>
-          <a href="/contact/" onClick={closeMenu}>Contact</a>
+          <a href="/edition/" aria-current={routeKind === 'edition' ? 'page' : undefined} onClick={e => { if (isOrdinaryArticleClick(e)) { e.preventDefault(); closeMenu(); onEdition() } }}>ePaper</a>
+          <a href="/reading-list/" aria-current={routeKind === 'saved' ? 'page' : undefined} onClick={e => { if (isOrdinaryArticleClick(e)) { e.preventDefault(); closeMenu(); onReadingList() } }}>Saved</a>
         </div>
       </div>
     </nav>
@@ -185,11 +191,14 @@ function ArticleEngagement({ articleId }) {
   const [message, setMessage] = useState('')
 
   useEffect(() => {
-    let id = localStorage.getItem('my_news_visitor_id')
-    if (!id) {
-      id = crypto.randomUUID()
-      localStorage.setItem('my_news_visitor_id', id)
-    }
+    let id = ''
+    try {
+      id = localStorage.getItem('my_news_visitor_id')
+      if (!id) {
+        id = crypto.randomUUID()
+        localStorage.setItem('my_news_visitor_id', id)
+      }
+    } catch { if (typeof crypto.randomUUID === 'function') id = crypto.randomUUID() }
     setVisitorId(id)
   }, [])
 
@@ -399,6 +408,8 @@ function PublicSite() {
   const [search, setSearch] = useState('')
   const [savedOnly, setSavedOnly] = useState(false)
   const [savedIds, setSavedIds] = useState(readSavedIds)
+  const [allowStatistics, setAllowStatistics] = useState(statisticsAllowed)
+  const [statisticsMessage, setStatisticsMessage] = useState('')
   useEffect(() => {
     const sync = () => setSavedIds(readSavedIds())
     window.addEventListener(READING_LIST_EVENT, sync)
@@ -410,7 +421,10 @@ function PublicSite() {
   }, [])
   const [visibleCount, setVisibleCount] = useState(ARTICLES_PER_PAGE)
   const [selectedId, setSelectedId] = useState(null)
-  const [routeKind, setRouteKind] = useState(() => readArticleRoute(window.location).type)
+  const [routeKind, setRouteKind] = useState(() => readPublicRoute(window.location).type)
+  const [editionDay, setEditionDay] = useState(() => readPublicRoute(window.location).date || '')
+  const [detail, setDetail] = useState(null)
+  const [detailRetry, setDetailRetry] = useState(0)
   const [articleNotFound, setArticleNotFound] = useState(false)
   const [advertisements, setAdvertisements] = useState([])
   const [overlayClosed, setOverlayClosed] = useState(false)
@@ -613,14 +627,42 @@ function PublicSite() {
       ad.placement === 'overlay'
   )
 
-  const selected = useMemo(() => (selectedId ? articles.find((a) => a.id === selectedId) : null), [articles, selectedId])
+  const selectedMeta = useMemo(() => (selectedId ? articles.find((a) => a.id === selectedId) : null), [articles, selectedId])
+  const detailKey = selectedMeta ? selectedMeta.id + ':' + selectedMeta.dateModified : ''
+  const selected = useMemo(() => selectedMeta ? { ...selectedMeta, content: detail?.key === detailKey ? detail.content || [] : [] } : null, [selectedMeta, detail, detailKey])
+  const detailReady = !!detailKey && detail?.key === detailKey && !detail.error
+  const detailError = detail?.key === detailKey ? detail?.error : ''
+  useEffect(() => {
+    if (!detailKey) return
+    let current = true
+    setDetail(null)
+    fetchArticleBody(selectedId).then(content => {
+      if (current) setDetail({key:detailKey, content})
+    }).catch(error => {
+      if (current) setDetail({key:detailKey, error:error.message || 'Unable to load this story.'})
+    })
+    return () => { current = false }
+  }, [selectedId, detailKey, detailRetry])
   const articleBodyBlocks = useMemo(() => getArticleBodyBlocks(selected), [selected])
+  useEffect(() => {
+    if (!supabase || !selectedId || !detailReady || !allowStatistics) return
+    let identity
+    try { identity = readershipIdentity(window.localStorage, window.sessionStorage, () => crypto.randomUUID()) } catch { return }
+    if (!identity) return
+    // Existing database RPC checks that the article is public and de-duplicates one view per session.
+    supabase.rpc('record_article_view', {p_article_id:selectedId,p_visitor_id:identity.visitorId,p_session_id:identity.sessionId})
+      .then(({error}) => { if (error) console.warn('Readership count not recorded:', error.message) })
+      .catch(() => {})
+  }, [selectedId, detailReady, allowStatistics])
 
   // Keep metadata, canonical URL and NewsArticle structured data aligned with
   // the actual published story. New URLs are readable /news/:slug paths;
   // legacy hash links remain resolvable for existing shares and bookmarks.
   useEffect(() => {
     const seo = buildPublicSeo(selected, window.location.origin)
+    if (!selected && routeKind === 'section') { seo.title = category + ' news | THE PRIME MEDIA'; seo.description = 'Latest published ' + category.toLowerCase() + ' stories from THE PRIME MEDIA.'; seo.canonical = window.location.origin + sectionPath(category) }
+    if (!selected && routeKind === 'edition') { seo.title = 'Daily ePaper | THE PRIME MEDIA'; seo.canonical = window.location.origin + '/edition/' }
+    if (!selected && routeKind === 'saved') { seo.title = 'Your reading list | THE PRIME MEDIA'; seo.canonical = window.location.origin + '/reading-list/' }
     document.title = seo.title
 
     const setMeta = (attribute, key, value) => {
@@ -635,6 +677,7 @@ function PublicSite() {
       element.setAttribute('content', value)
     }
     setMeta('name', 'description', seo.description)
+    setMeta('name', 'robots', routeKind === 'saved' || (routeKind !== 'article' && Boolean(search.trim())) || (routeKind === 'article' && articleNotFound && !loading && !error) || (routeKind === 'edition' && Boolean(editionDay)) ? 'noindex,follow' : 'index,follow')
     setMeta('property', 'og:type', selected ? 'article' : 'website')
     setMeta('property', 'og:site_name', 'THE PRIME MEDIA')
     setMeta('property', 'og:title', seo.title)
@@ -675,15 +718,16 @@ function PublicSite() {
     if (selected && seo.published) setMeta('property', 'article:published_time', seo.published)
     if (selected && seo.modified) setMeta('property', 'article:modified_time', seo.modified)
     if (selected?.category) setMeta('property', 'article:section', selected.category)
-  }, [selected])
+  }, [selected, routeKind, category, search, editionDay, articleNotFound, loading, error])
 
   useEffect(() => {
     const sync = () => {
-      const route = readArticleRoute(window.location)
+      const route = readPublicRoute(window.location)
       const match = findArticleForRoute(articles, route)
       setRouteKind(route.type)
+      if (route.type !== 'article') { setCategory(route.category || 'All News'); setSavedOnly(route.type === 'saved'); setSearch(route.search || ''); setEditionDay(route.date || '') }
       setSelectedId(match ? String(match.id) : null)
-      setArticleNotFound(route.type === 'article' && !loading && !match)
+      setArticleNotFound(route.type === 'article' && !loading && !error && !match)
     }
     sync()
     window.addEventListener('hashchange', sync)
@@ -692,11 +736,11 @@ function PublicSite() {
       window.removeEventListener('hashchange', sync)
       window.removeEventListener('popstate', sync)
     }
-  }, [articles, loading])
+  }, [articles, loading, error])
 
-  const filtered = useMemo(() => articles.filter((a) => (!savedOnly || savedIds.includes(String(a.id))) && (category === 'All News' || a.category === category) && `${a.title} ${a.summary} ${a.category} ${(a.tags || []).join(' ')}`.toLowerCase().includes(search.toLowerCase())), [articles, category, search, savedOnly, savedIds])
+  const filtered = useMemo(() => filterPublicStories(articles, {category, search, savedIds:savedOnly ? savedIds : null}), [articles, category, search, savedOnly, savedIds])
   const featured = filtered.find((a) => a.featured) || filtered[0]
-  const showFeatured = Boolean(featured && !savedOnly && !search && category === 'All News')
+  const showFeatured = Boolean(featured && routeKind === 'home' && !savedOnly && !search && category === 'All News')
   const gridArticles = useMemo(() => showFeatured ? filtered.filter(a => a.id !== featured.id) : filtered, [filtered, showFeatured, featured])
   const visibleArticles = useMemo(() => gridArticles.slice(0, visibleCount), [gridArticles, visibleCount])
   const remainingCount = Math.max(0, gridArticles.length - visibleCount)
@@ -717,12 +761,24 @@ function PublicSite() {
 
   const currentIndex = useMemo(() => articles.findIndex((a) => a.id === selectedId), [articles, selectedId])
 
-  const open = (a) => { if (a?.id) { setSelectedId(String(a.id)); setRouteKind('article'); setArticleNotFound(false); window.history.pushState({}, '', articlePath(a)); window.scrollTo({ top: 0, behavior: 'smooth' }) } }
+  const open = (a) => { if (a?.id) { setSearch(''); setSelectedId(String(a.id)); setRouteKind('article'); setArticleNotFound(false); window.history.pushState({}, '', articlePath(a)); window.scrollTo({ top: 0, behavior: 'smooth' }) } }
   const browseCategory = (nextCategory = 'All News', readingList = false) => {
-    setCategory(nextCategory); setSavedOnly(readingList); setSearch('')
-    setSelectedId(null); setRouteKind('home'); setArticleNotFound(false)
-    window.history.pushState({}, '', '/')
+    setCategory(nextCategory); setSavedOnly(readingList); setSearch(''); setEditionDay('')
+    setSelectedId(null); setRouteKind(readingList ? 'saved' : nextCategory === 'All News' ? 'home' : 'section'); setArticleNotFound(false)
+    window.history.pushState({}, '', readingList ? '/reading-list/' : sectionPath(nextCategory))
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const changeSearch = (value) => {
+    setSearch(value)
+    const params = new URLSearchParams(window.location.search)
+    if (value.trim()) params.set('q', value); else params.delete('q')
+    window.history.replaceState({}, '', window.location.pathname + (params.size ? '?' + params.toString() : ''))
+  }
+  const openEdition = (date = '') => {
+    setEditionDay(date); setSelectedId(null); setRouteKind('edition'); setArticleNotFound(false)
+    setSavedOnly(false); setCategory('All News'); setSearch('')
+    window.history.pushState({}, '', editionPath(date))
+    window.scrollTo({ top:0, behavior:'smooth' })
   }
   const close = () => browseCategory()
   const openReadingList = () => browseCategory('All News', true)
@@ -734,9 +790,9 @@ function PublicSite() {
 
 
   return (
-    <div className="site">
+    <div className={`site public-launch ${routeKind === 'edition' ? 'edition-page' : ''}`}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      <div className="publication-strip"><span>Independent journalism. Public-interest reporting.</span><span>Kenya · Africa · The world</span></div>
+      <div className="publication-strip"><span>Kenya · Africa · The world</span><span><a href="/about/">About</a> <a href="/contact/">Contact</a> <a href="/advertise/">Advertise</a></span></div>
       <header className="masthead">
         <button className="brand" type="button" onClick={close}>
           THE PRIME MEDIA
@@ -744,16 +800,16 @@ function PublicSite() {
         <p>Independent journalism. Informed communities.</p>
         <div className="header-links">
           <span>{new Date().toLocaleDateString('en-GB', {
-            weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+            weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Nairobi'
           })}</span>
           <a href="/admin">Newsroom sign in</a>
         </div>
       </header>
 
       <SiteNavigation
-        categories={CATEGORIES}
-        activeCategory={savedOnly ? '' : category}
-        onSelectCategory={browseCategory}
+        categories={NEWS_SECTIONS}
+        activeCategory={routeKind === 'edition' || savedOnly ? '' : category}
+        onSelectCategory={browseCategory} onEdition={openEdition} onReadingList={openReadingList} routeKind={routeKind}
       />
 
       {headerTopAds.map(ad => (
@@ -824,7 +880,7 @@ function PublicSite() {
           .prime-breaking-ticker { white-space: normal; }
         }
       `}</style>
-      <div className={breakingClass} style={breakingStyle} role="region" aria-label="Breaking news alert">
+      {breakingArticle && <div className={breakingClass} style={breakingStyle} role="region" aria-label="Breaking news alert">
         <span className="prime-breaking-label">
           <span className="prime-breaking-pulse" aria-hidden="true" />
           BREAKING NEWS
@@ -860,7 +916,7 @@ function PublicSite() {
             style={{ zIndex: 1, border: '1px solid #ffe8af', background: 'transparent', color: '#fff', borderRadius: 4, cursor: 'pointer', padding: '5px 8px' }}
           >🔊</button>
         )}
-      </div>
+      </div>}
 
       {showBreakingDiagnostics && (
         <section style={{ padding: '12px 18px', background: '#f4f7ff', color: '#132647', fontSize: 14 }} aria-live="polite">
@@ -876,20 +932,14 @@ function PublicSite() {
         <TrackedAdvertisement key={ad.id} ad={ad} />
       ))}
 
-      <div className="page-layout">
-        <aside className="sidebar left-sidebar">
-          <h3>NEWS SECTIONS</h3>
-          {CATEGORIES.slice(1).map((c) => <button key={c} onClick={() => browseCategory(c)}>{c}</button>)}
-          <div className="side-box"><h3>ABOUT US</h3><p>Independent reporting, clear context and informed communities across Kenya, Africa and the world.</p><a href="/about/">Meet Prime Media →</a></div>
-        </aside>
-
+      <div className={`page-layout launch-layout ${routeKind === 'article' || routeKind === 'edition' ? 'launch-wide' : ''}`}>
         <main className="main-content" id="main-content" tabIndex={-1}>
           {!supabase && <div className="notice">Supabase is not configured. Live news and newsroom functions are unavailable.</div>}
           {usingFallback && supabase && <div className="notice">Showing cached stories while we reconnect.</div>}
           {error && <div className="notice" role="status">{articles.length ? 'Showing the last available news. Retrying the live connection.' : 'News is temporarily unavailable. Please try again shortly.'}</div>}
 
-          {routeKind === 'article' && loading && !selected ? (
-            <section className="article-reader" role="status" aria-live="polite"><h1>Loading story…</h1><p>Retrieving the published article.</p></section>
+          {routeKind === 'edition' ? <DailyEdition articles={articles} date={editionDay} loading={loading} onDate={openEdition} onOpen={openLink} /> : routeKind === 'article' && (loading || error) && !selected ? (
+            <section className="article-reader" role="status" aria-live="polite"><h1>{error ? 'Unable to retrieve story' : 'Loading story…'}</h1><p>{error ? 'The live connection is temporarily unavailable.' : 'Retrieving the published article.'}</p>{error && <button className="primary-button" onClick={refresh}>Retry</button>}</section>
           ) : articleNotFound ? (
             <section className="article-reader" role="status">
               <span className="category-label">404 · Story unavailable</span>
@@ -907,17 +957,19 @@ function PublicSite() {
               <button className="back-link" onClick={close}>← Back to news</button>
               <span className="category-label">{selected.category}</span>
               <h1>{selected.title}</h1>
-              <p className="article-meta">By {selected.author} · {formatPublishedDate(selected.datePublished || selected.date) || 'Publication time unavailable'} · {estimateReadingMinutes(selected)} min read</p>
+              <p className="article-meta">By {selected.author} · {formatPublishedDate(selected.datePublished || selected.date) || 'Publication time unavailable'}{detailReady && ` · ${estimateReadingMinutes(selected)} min read`}</p>
               <ArticleTools article={selected} />
               <button type="button" className="back-link reading-list-link" onClick={openReadingList}>View reading list</button>
               <ArticlePhoto article={selected} />
               {selected.video && <div className="video-frame"><iframe src={selected.video} title={selected.title} allowFullScreen /></div>}
-              {selected.summary && !summaryRepeatsBody(rawArticleBody(selected), selected.summary) && <div className="article-summary">{selected.summary}</div>}
+              {detailReady && selected.summary && !summaryRepeatsBody(rawArticleBody(selected), selected.summary) && <div className="article-summary">{selected.summary}</div>}
               {articleTopAds.map(ad => (
                 <TrackedAdvertisement key={`article-top-${ad.id}`} ad={ad} />
               ))}
               <div className="article-body">
-                {articleBodyBlocks.map((block, i) => {
+                {!detailReady && <div role="status" className="notice">{detailError ? <>{detailError} <button type="button" onClick={() => setDetailRetry(n => n+1)}>Retry</button></> : 'Loading full article…'}</div>}
+                {detailReady && articleBodyBlocks.length === 0 && <p role="status">The full article text is unavailable.</p>}
+                {detailReady && articleBodyBlocks.map((block, i) => {
                   const position = i + 1
                   const matchingAds = articleAds.filter(
                     ad => Number(ad.article_position || 3) === position
@@ -950,15 +1002,15 @@ function PublicSite() {
             </article>
           ) : (
             <>
-              <div className="search-box public-search-box"><label className="sr-only" htmlFor="prime-public-search">Search published news</label><input id="prime-public-search" type="search" aria-label="Search published news" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={savedOnly ? "Search saved stories…" : "Search headlines, topics and sections…"} />{search && <button type="button" onClick={() => setSearch('')} aria-label="Clear search">Clear</button>}<button type="button" className="reading-list-toggle" aria-pressed={savedOnly} onClick={savedOnly ? close : openReadingList}>{savedOnly ? "All news" : "☆ Saved"}</button></div>
+              <div className="search-box public-search-box"><label className="sr-only" htmlFor="prime-public-search">Search published news</label><input id="prime-public-search" type="search" aria-label="Search published news" value={search} onChange={(e) => changeSearch(e.target.value)} placeholder={savedOnly ? "Search saved stories…" : "Search headlines, topics and sections…"} />{search && <button type="button" onClick={() => changeSearch('')} aria-label="Clear search">Clear</button>}<button type="button" className="reading-list-toggle" aria-pressed={savedOnly} onClick={savedOnly ? close : openReadingList}>{savedOnly ? "All news" : "☆ Saved"}</button></div>
               {loading && <p>Loading latest news...</p>}
               {showFeatured && (
-                <section className="featured-story">
+                <section className={`featured-story ${featured.image ? '' : 'lead-text-only'}`}>
                   <span className="category-label">{featured.category}</span>
-                  <h1>{featured.title}</h1>
+                  <h1><a href={articlePath(featured)} onClick={event => openLink(event, featured)}>{featured.title}</a></h1>
                   <p>{featured.summary}</p>
                   <a className="primary-button" href={articlePath(featured)} onClick={event => openLink(event, featured)}>Read full story →</a>
-                  {featured.image ? <a className="featured-story-media" href={articlePath(featured)} onClick={event => openLink(event, featured)} aria-label={featured.title}><img src={featured.image} alt={featured.imageAlt || featured.title} loading="eager" fetchPriority="high" decoding="async" /></a> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}
+                  {featured.image ? <a className="featured-story-media" href={articlePath(featured)} onClick={event => openLink(event, featured)} aria-label={featured.title}><img src={featured.image} alt={featured.imageAlt || featured.title} loading="eager" fetchPriority="high" decoding="async" /></a> : null}
                 </section>
               )}
               {(!showFeatured || gridArticles.length > 0) && <h2 className="section-title" id="latest-news">{savedOnly ? 'Your reading list' : category === 'All News' ? 'Latest news' : category}</h2>}
@@ -966,18 +1018,18 @@ function PublicSite() {
                 <section className="public-empty-state" aria-live="polite">
                   <h3>{savedOnly ? 'No saved stories here' : search ? 'No matching stories found' : 'Fresh reporting is on its way'}</h3>
                   <p>{savedOnly ? 'Save published stories for later using the Save story button in any article. Your list is stored on this device.' : search ? `We could not find a published story matching “${search}”. Try another keyword or browse a section.` : 'There are no published stories in this section at the moment. Check back soon for verified reporting and updates.'}</p>
-                  {search ? <button type="button" className="primary-button" onClick={() => { setSearch(''); setCategory('All News') }}>Clear search</button> : <button type="button" className="primary-button" onClick={() => { close(); refresh() }}>Browse latest news</button>}
+                  {search ? <button type="button" className="primary-button" onClick={() => changeSearch('')}>Clear search</button> : <button type="button" className="primary-button" onClick={() => { close(); refresh() }}>Browse latest news</button>}
                 </section>
               )}
               <div className="article-grid">
                 {visibleArticles.map((a) => (
                   <article className="news-card" key={a.id}>
-                    <a className="news-card-image" href={articlePath(a)} onClick={event => openLink(event, a)} aria-label={a.title}>{a.image ? <img src={a.image} alt={a.imageAlt || a.title} loading="lazy" decoding="async" /> : <div className="image-placeholder" role="img" aria-label="Featured image unavailable"><span>Image unavailable</span></div>}</a>
+                    {a.image && <a className="news-card-image" href={articlePath(a)} onClick={event => openLink(event, a)} aria-label={a.title}><img src={a.image} alt={a.imageAlt || a.title} loading="lazy" decoding="async" /></a>}
                     <div className="card-content">
                       <span className="category-label">{a.category}</span>
                       <h3><a href={articlePath(a)} onClick={event => openLink(event, a)}>{a.title}</a></h3>
                       <p>{a.summary}</p>
-                      <div className="news-card-meta"><span>{formatPublishedDate(a.datePublished || a.date) || 'Latest'}</span><span>{estimateReadingMinutes(a)} min read</span></div>
+                      <div className="news-card-meta"><span>{formatPublishedDate(a.datePublished || a.date) || 'Latest'}</span></div>
                       <a className="article-link" href={articlePath(a)} onClick={event => openLink(event, a)}>Read story <span aria-hidden="true">→</span></a>
                     </div>
                   </article>
@@ -1005,16 +1057,12 @@ function PublicSite() {
           )}
         </main>
 
-        <aside className="sidebar right-sidebar">
-          <h3>MORE FROM PRIME MEDIA</h3>
-          {articles.filter(a => String(a.id) !== selectedId).slice(0, 5).map((a) => (
-            <a className="top-story" key={a.id} href={articlePath(a)} onClick={event => openLink(event, a)}><small>{a.category}</small>{a.title}</a>
-          ))}
-          <div className="side-box"><h3>EDITORIAL</h3><p>Prime Media combines automated research safeguards with editorial review. <a href="/editorial-standards/">Read our editorial standards.</a></p></div>
-          {sidebarAds.map(ad => (
-            <TrackedAdvertisement key={ad.id} ad={ad} />
-          ))}
-        </aside>
+        {routeKind !== 'article' && routeKind !== 'edition' && <aside className="sidebar right-sidebar discovery-rail">
+          <section className="edition-promo"><span className="category-label">DAILY EDITION</span><h2>Your news, in one edition.</h2><p>Browse published stories by date. Read online or print a free edition.</p><a href="/edition/" onClick={event => { if (isOrdinaryArticleClick(event)) { event.preventDefault(); openEdition() } }}>Open the ePaper →</a>{availableEditions(articles).length > 0 && <small>Latest edition: {availableEditions(articles)[0]}</small>}</section>
+          <section className="section-directory"><h2>Explore sections</h2>{NEWS_SECTIONS.slice(1).map(c => <a key={c} href={sectionPath(c)} onClick={event => { if (isOrdinaryArticleClick(event)) { event.preventDefault(); browseCategory(c) } }}><span>{c}</span><span>{articles.filter(a => a.category === c).length}</span></a>)}</section>
+          <div className="side-box"><h3>OUR NEWSROOM</h3><a href="/editorial-standards/">Editorial standards</a><br/><a href="/corrections/">Request a correction</a><br/><a href="/advertise/">Advertise with us</a></div>
+          {sidebarAds.map(ad => <TrackedAdvertisement key={ad.id} ad={ad} />)}
+        </aside>}
       </div>
 
       {!overlayClosed && overlayAd && (
@@ -1033,10 +1081,11 @@ function PublicSite() {
           <div><h2>THE PRIME MEDIA</h2><p>Independent journalism. Informed communities.</p></div>
         </div>
         <nav className="footer-navigation" aria-label="Publication information">
-          <div><strong>Explore</strong><button type="button" onClick={close}>Latest news</button><button type="button" onClick={openReadingList}>Reading list</button></div>
+          <div><strong>Explore</strong><button type="button" onClick={close}>Latest news</button><a href="/reading-list/">Reading list</a><a href="/edition/">Daily ePaper</a></div>
           <div><strong>Our newsroom</strong><a href="/about/">About</a><a href="/editorial-standards/">Editorial standards</a><a href="/corrections/">Corrections</a></div>
-          <div><strong>Connect</strong><a href="/contact/">Contact</a><a href="/admin">Newsroom sign in</a></div>
+          <div><strong>Connect</strong><a href="/contact/">Contact</a><a href="/advertise/">Advertise</a><a href="/admin">Newsroom sign in</a></div>
         </nav>
+        <details className="reader-statistics"><summary>Reader statistics preferences</summary><p>Optional readership counting records a random browser identifier, tab session, article ID and visit time. It helps the newsroom understand which articles are read. Switching it off stops new readership counts from this browser; it does not remove previous records.</p><label><input type="checkbox" checked={allowStatistics} onChange={event => { if (setStatisticsPreference(event.target.checked)) {setAllowStatistics(event.target.checked);setStatisticsMessage('Preference saved.')} else setStatisticsMessage('This browser could not save your preference.') }} /> Allow article readership statistics</label>{statisticsMessage && <p role="status">{statisticsMessage}</p>}</details>
         <div className="footer-bottom"><span>© {new Date().getFullYear()} THE PRIME MEDIA</span><button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>Back to top ↑</button></div>
       </footer>
     </div>
@@ -1046,7 +1095,7 @@ function PublicSite() {
 export default function App() {
   const path = window.location.pathname
   const infoPath = path.replace(/\/+$/, '').replace(/^\//, '')
-  const infoPages = new Set(['about', 'editorial-standards', 'corrections', 'contact'])
+  const infoPages = new Set(['about', 'editorial-standards', 'corrections', 'contact', 'advertise'])
   const route = path === '/staff/accept' || path === '/staff/accept/'
     ? <StaffAcceptInvitation />
     : path.startsWith('/admin')

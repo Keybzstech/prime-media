@@ -55,6 +55,7 @@ function normalize(row, linkedMedia = null) {
         : [],
     featured: Boolean(row.featured),
     breaking: Boolean(row.breaking),
+    is_live: Boolean(row.is_live),
     tags: normalizeArticleTags(row.category, row.tags),
     date: row.published_at || row.created_at || '',
     datePublished: row.published_at || row.created_at || '',
@@ -69,7 +70,7 @@ export async function fetchArticles() {
   for (let from = 0; ; from += 500) {
     const { data, error } = await supabase
       .from('articles')
-      .select('id,title,slug,category,summary,author_name,hero_image,featured_image,hero_image_alt,hero_image_caption,hero_image_credit,hero_image_license,hero_image_source,video_url,body,featured,breaking,tags,published_at,created_at,updated_at')
+      .select('id,title,slug,category,summary,author_name,hero_image,featured_image,hero_image_alt,hero_image_caption,hero_image_credit,hero_image_license,hero_image_source,video_url,featured,breaking,is_live,tags,published_at,created_at,updated_at')
       .eq('status', 'published').eq('is_public', true)
       .order('published_at', { ascending: false }).order('id')
       .range(from, from + 499)
@@ -99,6 +100,16 @@ export async function fetchArticles() {
   return rows.map(row => normalize(row, mediaByArticle.get(String(row.id))))
 }
 
+// The public catalogue carries only metadata; retrieve full text when a reader opens a story.
+export async function fetchArticleBody(id) {
+  if (!supabase) return demoArticles.find(article => article.id === id)?.content || []
+  const { data, error } = await supabase.from('articles').select('body')
+    .eq('id', id).eq('status', 'published').eq('is_public', true).maybeSingle()
+  if (error) throw error
+  if (!data) throw new Error('This story is no longer publicly available.')
+  return Array.isArray(data.body) ? data.body : typeof data.body === 'string' ? data.body.split(/\n\n+/).filter(Boolean) : []
+}
+
 export function useLiveArticles() {
   const [articles, setArticles] = useState([])
   const [loading, setLoading] = useState(true)
@@ -124,10 +135,7 @@ export function useLiveArticles() {
         if (generation.current !== request) return
         console.error('Article loading error:', err)
         setError(err.message || 'Could not load articles.')
-        if (!loaded.current && import.meta.env.DEV) {
-          setArticles(demoArticles)
-          setUsingFallback(true)
-        }
+        // Never replace a configured live catalogue with fabricated demo articles.
         // Keep the last successful public response during transient errors.
       } finally {
         if (generation.current === request) {
@@ -142,8 +150,11 @@ export function useLiveArticles() {
 
   useEffect(() => {
     refresh()
+    let lastAutomaticRefresh = Date.now()
     const visibleRefresh = () => {
-      if (document.visibilityState !== 'hidden') refresh()
+      if (document.visibilityState === 'hidden' || Date.now() - lastAutomaticRefresh < 10_000) return
+      lastAutomaticRefresh = Date.now()
+      refresh()
     }
     const timer = window.setInterval(visibleRefresh, 60_000)
     window.addEventListener('focus', visibleRefresh)
