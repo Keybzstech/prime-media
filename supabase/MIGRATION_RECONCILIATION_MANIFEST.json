@@ -1,7 +1,7 @@
 {
   "project_ref": "lmvvilcrnbjezzltgegz",
-  "status": "82 active source migrations. The 20 December 2026 production migration history is reconciled, including the already-applied strict-gate corrective migration. Older production history has not been fully reconciled. Do NOT replay the migration directory or use an unconditional db push against production.",
-  "migration_count": 82,
+  "status": "84 active source migrations. The 20\u201321 December 2026 production migration history is reconciled, including the already-applied strict-gate corrective migrations and photo-import retry timing. Older production history has not been fully reconciled. Do NOT replay the migration directory or use an unconditional db push against production.",
+  "migration_count": 84,
   "migrations": [
     {
       "filename": "20261126000100_private_reader_chat.sql",
@@ -330,6 +330,14 @@
     {
       "filename": "20261220193425_restore_strict_publication_and_active_research_permissions.sql",
       "sha256": "cc7b715d1bdb983f6d24b5420adf5d5de8ececf20d410c9ffd19193ec7eb4e80"
+    },
+    {
+      "filename": "20261220193631_prime_media_photo_import_retry_timing.sql",
+      "sha256": "8ac7fba49d28c3805488b78d71b48d0b9739de9bef9c6cbe2cf1e535f60e314f"
+    },
+    {
+      "filename": "20261221032257_reconcile_strict_gate_and_requeue_invalid_candidates.sql",
+      "sha256": "a719c0f25cc15b0a9537064beffc10aad843ce8d87a01f68a3a477c6e5626712"
     }
   ]
 }

@@ -829,9 +829,12 @@ export function availablePhotoProviders(states, now = Date.now()) {
 // On a short recovery retry, don't re-query the catalogue that already worked.
 export function photoRecoveryProviders(ready, discovery, attemptedAt, now = Date.now()) {
   const previous = Date.parse(attemptedAt || '')
+  const unavailableReady = ready.filter(name => discovery?.providers?.[name]?.status === 'unavailable')
   if (!Number.isFinite(previous) || now - previous >= PHOTO_NO_MATCH_RETRY_MS) return [...ready]
+  // Retry providers that previously timed out as soon as their provider cooldown has expired.
+  if (unavailableReady.length && now - previous >= 60_000) return unavailableReady
   if (now - previous < PHOTO_DISCOVERY_RETRY_MS || discovery?.status !== 'unavailable') return []
-  return ready.filter(name => discovery?.providers?.[name]?.status === 'unavailable')
+  return unavailableReady
 }
 
 export function oldestPhotoRow(rows) {

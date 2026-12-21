@@ -106,3 +106,35 @@
     transition-duration: .01ms !important;
   }
 }
+
+/* Prime Media localhost header contrast repair */
+.admin-shell .admin-topbar {
+    background: #ffffff;
+    color: #12243a;
+    border-bottom: 1px solid #dfe5eb;
+}
+
+.admin-shell .admin-topbar-brand,
+.admin-shell .admin-topbar-brand-name {
+    color: #12243a;
+}
+
+.admin-shell .admin-topbar-brand-name span {
+    color: #b91c24;
+}
+
+.admin-shell .admin-topbar-brand-context,
+.admin-shell .admin-website-link,
+.admin-shell .admin-user-details small {
+    color: #475569;
+}
+
+.admin-shell .admin-user-details b,
+.admin-shell .admin-user-details strong {
+    color: #12243a;
+}
+
+.admin-shell .admin-topbar-brand-divider {
+    background: #cbd5e1;
+}
+

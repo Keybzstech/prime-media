@@ -9,7 +9,7 @@ import { parseHTML } from 'npm:linkedom@0.18.12'
 import { XMLParser } from 'npm:fast-xml-parser@4.5.3'
 import { discoveryQuery, filterDiscoveryLeads, tavilySearchHosts, tavilySearchRequest, tavilyPublisherLeads, rssEvidenceReady, rankResearchEvidence, selectResearchEvidence, authorizedDiscoveryTargets, mayExamineArticleCandidate, evidenceCandidatePriority, sourceResearchUrlAllowed, requiresArticleLicense, hasSciDevArticleLicense, structuredPublicationDate, isMongabayArticle, mongabayArticleAllowed, approvedFeedHost, independentPublisherKey, groupResearchMatches, is360InfoArticle, info360ArticleAllowed } from '../_shared/freeResearch.mjs'
 
-import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount } from '../_shared/researchEligibility.mjs'
+import { approvedResearchPublisher, canExtractResearchText, assessPublisherEvidence, evidenceWordCount, isSubstantiveDuplicate } from '../_shared/researchEligibility.mjs'
 import { publisherFeedExcerpt, feedPublicationTimestamp, resolveRegisteredArticle } from '../_shared/publishingFeedIntake.mjs'
 import { selectArticleBody, accessRestricted, sameArticlePage, approvedRedirect, ARTICLE_BODY_LIMIT } from '../_shared/fullArticleExtraction.mjs'
 
@@ -683,10 +683,10 @@ Deno.serve(async req => {
     const registryChecked = assessPublisherEvidence(rankResearchEvidence(independent, original.toString()), registry.data || [], item.source_id, publisherKey)
     // Keep the original strict text-overlap filter as well as publisher-bound checks.
     const assessed = assessPublisherEvidence(selectResearchEvidence(registryChecked.accepted, original.toString()), registry.data || [], item.source_id, publisherKey)
-    independent = assessed.accepted as ResearchSource[]
+    independent = assessed.accepted.filter((item: any) => !primary || !isSubstantiveDuplicate(item.text, primary.cleaned)) as ResearchSource[]
     for (const rejection of [...registryChecked.rejected, ...assessed.rejected]) limitations.push(`Evidence rejected: ${rejection.reason}`)
     // Count words in the source evidence itself, not the research-pack headings or checklist.
-    const primaryEvidence = primary ? {source_id:source.id,publisher:String(item.source_name),url:original.toString(),evidence_type:'authorized_primary_article_text',text:primary.cleaned,title:primary.title,published_at:primary.published_at || String(item.source_published_at),domain:hostKey(original)} : null
+    const primaryEvidence = primary ? {source_id:source.id,publisher:String(item.source_name),url:original.toString(),evidence_type:'authorized_primary_article_text',text:primary.cleaned,title:primary.title,published_at:primary.published_at || String(item.source_published_at),domain:hostKey(original),image_candidate:permittedUrl(primary.image_candidate)?.href || null} : null
     const rssEvidence = evidenceWordCount(String(item.source_excerpt || '')) >= 25 && homepage && hostKey(homepage)===hostKey(original) && Number.isFinite(Date.parse(String(item.source_published_at))) ? {source_id:source.id,publisher:String(item.source_name),url:String(item.original_url),evidence_type:'approved_rss_excerpt',text:String(item.source_excerpt),title:String(item.title),published_at:String(item.source_published_at),domain:hostKey(original)} : null
     const originReference = primaryEvidence || rssEvidence
     const blogSources = [...(originReference ? [originReference] : []), ...independent].slice(0,20)
@@ -725,14 +725,14 @@ Deno.serve(async req => {
       publisher_domains: publisherDomains,
       mode: primary ? 'authorized_original_article' : webCount ? 'tavily_web_research' : independent.length ? 'independent_rss_research' : 'insufficient_research',
       web_match_count: webCount,
-      function_version: '33-active-research-permissions-strict-corroboration',
+      function_version: '34-strict-corroboration-source-photo-reference',
       cleaned: pack,
       research_pack: pack,
       words: totalWords,
       original_url: original.toString(),
-      original_source: primary ? { title: primary.title, words: primary.words, author: primary.author, published_at: primary.published_at } : null,
+      original_source: primary ? { title: primary.title, words: primary.words, author: primary.author, published_at: primary.published_at, image_candidate: permittedUrl(primary.image_candidate)?.href || null } : null,
       sources: blogSources,
-      primary_source: null,
+      primary_source: primaryEvidence,
       discovery_leads: discoveryLeads,
       evidence_count: evidenceCount,
       limitations,
