@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {articleWords,cleanProseSection,assembleProseSections,buildAttributedEvidenceBrief} from '../supabase/functions/_shared/articleAssembly.mjs'
+import {groundedPersonNames,newsPhotoQueries} from '../supabase/functions/_shared/photoQueryPlan.mjs'
+import {candidates,rankPhotoLeads} from '../supabase/functions/_shared/scheduledPhotoDiscovery.mjs'
+
+test('rejects the actual Qwen failure shape and metadata-only prose',()=>{
+ assert.equal(cleanProseSection('[Verification Checks:]\n1. The article accurately captures key events.\n2. The headline is concise.'),'')
+ assert.equal(cleanProseSection('1. Check the date and source.'),'')
+ assert.equal(cleanProseSection('News reporting starts here.\n\nVerification Notes: confirm sources.'),'News reporting starts here.')
+})
+test('assemble two independent sections, reject duplicated and insufficient articles',()=>{
+ const section = prefix => Array.from({length:4},(_,n)=>Array.from({length:40},(_,w)=>prefix+(n*40+w)).join(' ')+'.').join('\n\n')
+ const lead=section('opening'),context=section('context')
+ const article=assembleProseSections(lead,context)
+ assert.equal(articleWords(article),320)
+ assert.equal(assembleProseSections(lead,lead),'')
+ assert.equal(assembleProseSections(lead,'Short article.'),'')
+ assert.equal(assembleProseSections(lead,'[Verification Checks:]\n'+context),'')
+})
+const story={title:'Israel PM Eisenkot Vows Not to Surrender to Violence as Netanyahu-Backed Protests Escalate',source_excerpt:'Israeli Prime Minister Gadi Eisenkot spoke about demonstrators.',research_context:'Former Prime Minister Benjamin Netanyahu appeared in an independent report. Gadi Eisenkot discussed protests in Tel Aviv.'}
+test('global political image query uses exact grounded participant names and real location',()=>{
+ assert.deepEqual(groundedPersonNames(story),['gadi eisenkot','benjamin netanyahu'])
+ assert.deepEqual(newsPhotoQueries(story),['gadi eisenkot','israel protests','benjamin netanyahu'])
+ assert.ok(!newsPhotoQueries({...story,vision_description:'Kenyan traffic police and John Smith'}).some(q=>/kenyan|smith/.test(q)))
+})
+test('named portrait requires licensed catalog metadata, and is labelled illustrative',()=>{
+ const row={pageid:77,title:'File:Gadi Eisenkot.jpg',imageinfo:[{mime:'image/jpeg',width:1200,height:800,url:'https://upload.wikimedia.org/a.jpg',thumburl:'https://upload.wikimedia.org/th/a.jpg',descriptionurl:'https://commons.wikimedia.org/wiki/File:Gadi_Eisenkot.jpg',extmetadata:{LicenseShortName:{value:'CC BY 4.0'},LicenseUrl:{value:'https://creativecommons.org/licenses/by/4.0/'},Artist:{value:'Photographer'}}}]}
+ const rows=candidates({query:{pages:[row]}},'gadi eisenkot',story)
+ assert.equal(rows.length,1)
+ assert.equal(rows[0].match_type,'illustrative')
+ assert.equal(rows[0].usable,true)
+ row.imageinfo[0].extmetadata.LicenseShortName.value='CC BY-NC 4.0'
+ assert.equal(rankPhotoLeads([candidates({query:{pages:[row]}},'gadi eisenkot',story)]).length,0)
+})
+test('worker uses shared ranking, immediately claims pre-discovered image, and retries publication handoff',()=>{
+ const worker=readFileSync(new URL('../supabase/functions/newsroom-automation-worker/index.ts',import.meta.url),'utf8')
+ assert.match(worker,/rankPhotoLeads\(\[\[\.\.\.leadMap\.values\(\)\]\]\)/)
+ assert.doesNotMatch(worker,/score \+= 4|members of .\*traffic police/)
+ assert.match(worker,/retryQuery\.eq\('photo_discovery_attempted_at',item\.photo_discovery_attempted_at\)/)
+ assert.match(worker,/report\.photo_discovery_imported > 0 && report\.publication_scheduled === 0/)
+ assert.match(worker,/rights_basis: 'licensed_provider'/)
+ assert.match(worker,/X-Prime-Media-Rights-Verified/)
+})
+test('the article sections use independent resumable job keys and strict database save',()=>{
+ const draft=readFileSync(new URL('../supabase/functions/news-editorial-draft/index.ts',import.meta.url),'utf8')
+ assert.match(draft,/prime_media_researched_article_v12_lead_attempt_/)
+ assert.match(draft,/prime_media_researched_article_v12_context_attempt_/)
+ assert.match(draft,/assembleProseSections\(leadText, closing\.content\)/)
+ assert.match(draft,/prime_media_validate_auto_research/)
+ assert.match(draft,/newsroom_save_researched_editorial_candidate/)
+})
+
+test('deterministic source briefing avoids model token-loop and preserves sufficient attributed evidence',()=>{
+ const rows=buildAttributedEvidenceBrief([{publisher:'Publisher A',text:'one '.repeat(30)},{publisher:'Publisher B',text:'two '.repeat(800)}])
+ assert.equal(rows.length,2)
+ assert.equal(rows[0].publisher,'Publisher A')
+ assert.equal(articleWords(rows[0].text),30)
+ assert.equal(rows.reduce((n,r)=>n+articleWords(r.text),0),620)
+ assert.deepEqual(buildAttributedEvidenceBrief([{publisher:'A',text:'words '.repeat(1000)}]),[])
+})

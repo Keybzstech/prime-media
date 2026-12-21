@@ -72,7 +72,7 @@ test('continuation and photo desk execute before new research; automatic photo l
  assert.match(worker,/if \(settings.publishing_mode === 'manual'\) \{/)
  const draft=readFileSync(new URL('../news-editorial-draft/index.ts',import.meta.url),'utf8')
  assert.match(draft,/prime_media_validate_auto_research/)
- assert.match(draft,/prime_media_researched_article_v10_attempt_/)
+ assert.match(draft,/prime_media_researched_article_v12_lead_attempt_/)
 })
 test('all four Edge Function entrypoints parse as TypeScript',()=>{
  for(const path of ['news-automation','news-article-research','news-editorial-draft','newsroom-automation-worker']) {

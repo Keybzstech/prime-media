@@ -8,7 +8,7 @@ import { calculateAutomationRunStatus } from '../_shared/automationRunStatus.mjs
 import { processTrustedPublicationBatch } from '../_shared/publicationHandoff.mjs'
 import { processManualVerificationDrafts } from '../_shared/manualVerificationDraft.mjs'
 
-import { discoverPhotoLeads, availablePhotoProviders, photoRecoveryProviders, oldestPhotoRow, cataloguePayloadError, isCatalogueOverload, PHOTO_DISCOVERY_RETRY_MS, PHOTO_NO_MATCH_RETRY_MS } from '../_shared/scheduledPhotoDiscovery.mjs'
+import { rankPhotoLeads, discoverPhotoLeads, availablePhotoProviders, photoRecoveryProviders, oldestPhotoRow, cataloguePayloadError, isCatalogueOverload, PHOTO_DISCOVERY_RETRY_MS, PHOTO_NO_MATCH_RETRY_MS } from '../_shared/scheduledPhotoDiscovery.mjs'
 
 type QueueItem = {
   id: string
@@ -590,7 +590,7 @@ async function importVerifiedPhoto(
         throw new Error('The verified licence requires a creator credit, but the provider returned none.')
       }
       const altText = String(lead.description || lead.title || queueItem.title || 'News photograph').replace(/\s+/g,' ').trim().slice(0,500) || 'News photograph'
-      const caption = (lead.match_type === 'illustrative' ? `Illustrative photograph: ${String(lead.description || lead.title || 'Editorial context image')}. Photo: ${credit}` : `Photo: ${credit}`).slice(0,500)
+      const caption = (lead.match_type === 'illustrative' ? `Illustrative photograph: ${String(lead.description || lead.title || 'Editorial context image')}. Photo: ${credit}` : `File photograph: ${String(lead.title || 'Editorial context image')}. Photo: ${credit}`).slice(0,500)
       phase = 'inserting verified media record'
       const { data: inserted, error: insertError } = await db.from('newsroom_verified_media').insert({
         sha256,
@@ -1021,7 +1021,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
           if (!providerNames.length) { report.photo_discovery_deferred++; continue }
           report.photo_discovery_attempted++
           let result
-          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_full_text:photoItem.source_full_text || (Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.find((source:any)=>source?.evidence_type==='authorized_primary_article_text')?.text : '') || '',source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init), {
+          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_full_text:photoItem.source_full_text || (Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.find((source:any)=>source?.evidence_type==='authorized_primary_article_text')?.text : '') || '',research_context:(Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.map((source:any)=>String(source?.text || '').slice(0,3000)).join(' ') : ''),source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init), {
             providerNames,
             previousProviders: photoItem.photo_discovery_attempted_at &&
               now - Date.parse(photoItem.photo_discovery_attempted_at) < PHOTO_NO_MATCH_RETRY_MS
@@ -1047,16 +1047,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
             const key = String(lead?.provider || '') + ':' + String(lead?.id || lead?.url || '')
             if (key !== ':' && !leadMap.has(key)) leadMap.set(key, lead)
           }
-          const leadRelevance = (lead:any) => {
-            const text = `${lead?.title || ''} ${lead?.description || ''}`.toLowerCase()
-            let score = Number(lead?.score) || 0
-            if (/kenya|kenyan/.test(text)) score += 4
-            if (/members of .*traffic police|traffic police officers/.test(text)) score += 2
-            if (/traffic police/.test(text)) score += 1
-            if (/army cid|partnership|ambassador|donation/.test(text)) score -= 2
-            return score
-          }
-          const mergedLeads = [...leadMap.values()].sort((a,b)=>leadRelevance(b)-leadRelevance(a)).slice(0,12)
+          // Apply entity/topic relevance and licence ranking from the shared
+          // photo catalogue; no story-specific country or police weighting.
+          const mergedLeads = rankPhotoLeads([[...leadMap.values()]]).slice(0,12)
           const visualSearchUsed = photoItem.photo_discovery?.vision?.status === 'ready' && Boolean(photoItem.photo_discovery?.vision?.description)
           const mergedDiscovery = {
             ...(photoItem.photo_discovery || {}), ...result,
@@ -1140,6 +1133,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             if (result.fallback_used === true) report.fallback_used_count++
           }
           else if(pending) report.local_jobs_pending++
+          else if(qualityRetry && !staleEvidence) { report.held++; report.publication_held++ }
           else report.errors.push(`Research editorial continuation HTTP ${res.status}`)
         }
       } catch(error) { report.errors.push(`Research editorial continuation: ${error instanceof Error ? error.message : 'request failed'}`) }
@@ -1166,7 +1160,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         .not('photo_discovery->leads->0','is',null)
         .or('photo_import_retry_at.is.null,photo_import_retry_at.lt.' + retryCutoff)
         .order('photo_discovery_attempted_at',{ascending:true,nullsFirst:true})
-        .limit(2)
+        .limit(1)
       if (retryRows.error) {
         report.errors.push('Photo import retry lookup: ' + retryRows.error.message)
       } else {
@@ -1198,7 +1192,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
             .not('rewritten_draft','is',null)
             .is('published_article_id',null).is('selected_media_id',null)
             .not('photo_discovery->leads->0','is',null)
-            .or('photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.' + retryCutoff)
+          retryQuery = item.photo_discovery_attempted_at == null
+            ? retryQuery.is('photo_discovery_attempted_at',null)
+            : retryQuery.eq('photo_discovery_attempted_at',item.photo_discovery_attempted_at)
           if(settings.publishing_mode==='automatic') retryQuery=retryQuery.eq('research_status','candidate_ready')
           retryQuery = item.photo_import_retry_at == null
             ? retryQuery.is('photo_import_retry_at', null)
@@ -1225,6 +1221,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
           }
         }
       }
+    }
+
+    if (!configFailure && settings.publishing_mode === 'automatic' && report.photo_discovery_imported > 0 && report.publication_scheduled === 0) {
+      try {
+        const handoff = await processTrustedPublicationBatch(db,settings,1)
+        report.publication_scheduled+=handoff.scheduled
+        report.publication_held+=handoff.held
+        report.publication_awaiting_readiness=handoff.awaiting_readiness
+      } catch(error) { report.errors.push('Image-ready publication handoff: '+(error instanceof Error ? error.message : String(error))) }
     }
 
     // Research one fresh and one older due brief per free-only run, concurrently.
