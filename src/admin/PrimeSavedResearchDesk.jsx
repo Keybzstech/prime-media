@@ -21,7 +21,7 @@ export default function PrimeSavedResearchDesk({ itemId, currentDraft, disabled,
       let source = null
       if (row.research_evidence?.primary_source?.text && row.source_id) {
         const result = await supabase.from('newsroom_news_sources')
-          .select('id,name,enabled,usage_permission,full_text_research_allowed,rights_status,rights_reference')
+          .select('id,name,enabled,usage_permission,full_text_research_allowed,rights_status,rights_reference,rights_management_mode,rights_expires_at,source_homepage')
           .eq('id', row.source_id).maybeSingle()
         if (result.error) throw result.error
         source = result.data
@@ -56,7 +56,7 @@ export default function PrimeSavedResearchDesk({ itemId, currentDraft, disabled,
       {capture.limitations.length > 0 && <details><summary>Research limitations</summary><ul>{capture.limitations.map((message,index)=><li key={index}>{message}</li>)}</ul></details>}
     </div>}
     {pilot && <div className="prime-saved-research-item">
-      <strong>Prepared manual draft · {pilot.words.toLocaleString()} words</strong>
+      <strong>Prepared private draft · {pilot.words.toLocaleString()} words</strong>
       <p>{pilot.headline || 'Original editorial draft'}</p>
       <small>Not approved. Verify claims, attribution, image rights and complete publication fields.</small>
       <details><summary>Preview prepared draft</summary><pre className="prime-saved-research-text">{pilot.body}</pre></details>

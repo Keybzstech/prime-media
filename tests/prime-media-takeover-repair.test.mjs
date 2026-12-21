@@ -18,7 +18,10 @@ test('automatic candidates cannot starve free research or enable paid fallback',
  const worker=read('newsroom-automation-worker')
  assert.match(worker,/paidResearch = scheduledWebResearchEnabled && !keepFreeLane/)
  assert.match(worker,/keepFreeLane \? planned\.slice\(0,1\) : planned/)
- assert.doesNotMatch(worker,/if\s*\([^\n]*!blogQueueAvailable/)
+ const research=worker.slice(worker.indexOf('// Research one fresh'),worker.indexOf('// In automatic mode, prepare one private source-only'))
+ assert.doesNotMatch(research,/if\s*\([^\n]*!blogQueueAvailable/)
+ // The optional private-preview lane runs after automatic research, never instead of it.
+ assert.ok(worker.indexOf('// In automatic mode, prepare one private source-only')>worker.indexOf('// Research one fresh'))
  assert.doesNotMatch(worker,/full_text_permission:\s*ready\s*\?/)
 })
 test('research preserves the private source-photo reference while retaining independent evidence gates',()=>{

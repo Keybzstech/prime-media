@@ -15,6 +15,7 @@ import { screenResearchEvidence, fingerprintResearchText } from './PrimeResearch
 import PrimeProductionStages from './PrimeProductionStages.jsx'
 import PrimeRoutinePublishing from './PrimeRoutinePublishing.jsx'
 import PrimeSavedResearchDesk from './PrimeSavedResearchDesk.jsx'
+import PrimeSimpleEditingDesk from './PrimeSimpleEditingDesk.jsx'
 import PublisherRightsCommandDesk from './PublisherRightsCommandDesk.jsx'
 import { QUEUE_PAGE_SIZE, QUEUE_STAGES, applyQueueStage, applyQueueSearch, coverageDesk, storyStage } from './PrimeNewsroomStages.mjs'
 import './PrimeNewsroomStages.css'
@@ -42,6 +43,7 @@ const DEFAULT_EDITOR_TOOLS = {
   seo: false
 }
 
+const SIMPLE_QUEUE_FIELDS = 'id,source_id,source_name,title,original_url,source_excerpt,source_images,source_published_at,fetched_at,review_status,research_status,rewritten_draft,published_article_id,selected_media_id'
 const QUEUE_FIELDS = 'id,source_id,source_name,title,original_url,source_excerpt,source_full_text,source_images,photo_discovery,full_text_permission,image_permission,source_published_at,fetched_at,review_status,research_status,attribution_text,rewritten_draft,review_notes,reviewed_at,published_article_id,selected_media_id'
 
 const TOOL_SETTINGS_KEY = 'prime-media-editor-tools-v2-no-seo'
@@ -363,11 +365,12 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const [fetching, setFetching] = useState(false)
   const [fetchReport, setFetchReport] = useState(null)
   const [queue, setQueue] = useState([])
+  const [workspaceTab, setWorkspaceTab] = useState('simple')
   const [runLog, setRunLog] = useState([])
   const [runLogError, setRunLogError] = useState('')
   const [operationsUpdatedAt, setOperationsUpdatedAt] = useState(null)
   const [operationsRefreshMode, setOperationsRefreshMode] = useState('connecting')
-  const intelligence = useMemo(() => analyzeStories(queue), [queue])
+  const intelligence = useMemo(() => workspaceTab === 'simple' ? new Map() : analyzeStories(queue), [queue, workspaceTab])
   const intelligenceSummary = useMemo(() => {
     const pairMap = new Map()
     const groupMap = new Map()
@@ -444,7 +447,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const queueRequest = useRef(0)
   const queueQueryRef = useRef(null)
   const queueWorkRef = useRef(false)
-  queueQueryRef.current = { stage: queueStatusFilter, search: queueSearch, location: queueLocation, page: queuePage }
+  queueQueryRef.current = { stage: queueStatusFilter, search: queueSearch, location: queueLocation, page: queuePage, workspace: workspaceTab }
   function setQueueStatusFilter(value) { updateQueueStatusFilter(value); setQueuePage(0); setOpenPhotoToolsId(null) }
   function setQueueSearch(value) { updateQueueSearch(value); setQueuePage(0) }
   function setQueueLocation(value) { updateQueueLocation(value); setQueuePage(0) }
@@ -463,7 +466,6 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const [botBusyId, setBotBusyId] = useState(null)
   const [botResults, setBotResults] = useState({})
   const [botMode, setBotMode] = useState('manual')
-  const [workspaceTab, setWorkspaceTab] = useState('inbox')
   const [localAiModels, setLocalAiModels] = useState([])
   const [localAiChecking, setLocalAiChecking] = useState(false)
   const [localAiMessage, setLocalAiMessage] = useState('Not checked yet')
@@ -494,18 +496,18 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
   const loadQueue = useCallback(async ({ preserveReports = false, background = false } = {}) => {
     const request = ++queueRequest.current
-    const { stage, search, location, page } = queueQueryRef.current
+    const { stage, search, location, page, workspace } = queueQueryRef.current
     if (!background) setQueueLoading(true)
     setQueueError('')
     try {
       const base = supabase.from('newsroom_ingestion_queue')
-        .select(QUEUE_FIELDS, { count: 'exact' })
+        .select(workspace === 'simple' ? SIMPLE_QUEUE_FIELDS : QUEUE_FIELDS, { count: 'exact' })
       const { data, error, count } = await applyQueueSearch(applyQueueStage(base, stage), search, location)
         .order('fetched_at', { ascending: false }).order('id')
         .range(page * QUEUE_PAGE_SIZE, (page + 1) * QUEUE_PAGE_SIZE - 1)
       if (error) throw error
       if (request !== queueRequest.current || (background && queueWorkRef.current)) return
-      if (JSON.stringify({stage,search,location,page}) !== JSON.stringify(queueQueryRef.current)) return
+      if (JSON.stringify({stage,search,location,page,workspace}) !== JSON.stringify(queueQueryRef.current)) return
       if (count != null && page > 0 && page * QUEUE_PAGE_SIZE >= count) {
         setQueuePage(Math.max(0, Math.ceil(count / QUEUE_PAGE_SIZE) - 1))
         return
@@ -547,7 +549,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     setQueueMedia({})
     const timer = window.setTimeout(() => loadQueue({ preserveReports: true }), 250)
     return () => { window.clearTimeout(timer); ++queueRequest.current }
-  }, [queueStatusFilter, queueSearch, queueLocation, queuePage, loadQueue])
+  }, [queueStatusFilter, queueSearch, queueLocation, queuePage, workspaceTab, loadQueue])
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -1450,6 +1452,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
         ? { ...row, review_notes: data.review_notes }
         : row
     ))
+    return data.review_notes
   }
   // Link registered media to pending or approved stories.
   // Existing linked articles must still be unpublished drafts.
@@ -2125,7 +2128,8 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
   const nextDraftItem = queue.find(item => item.review_status === 'pending' && !String(item.rewritten_draft || '').trim())
   const workspaceTabs = [
-    ['inbox', 'Inbox & Stories', null],
+    ['simple', 'Draft & Editing Desk', null],
+    ['inbox', 'Advanced Inbox', null],
     ['bot', 'Qwen Editor', null],
     ['settings', 'Sources & Settings', sources.length]
   ]
@@ -2184,24 +2188,37 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
           ))}
         </nav>
         <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: '#eff6ff', fontSize: 13 }}>
-          <strong>{workspaceTab === 'inbox' ? 'Inbox' : workspaceTab === 'bot' ? 'Qwen Editor' : 'Sources'}</strong>
-          {' · '}{workspaceTab === 'inbox' ? 'Fetch and triage stories. Filter the queue and open an editor.' :
+          <strong>{workspaceTab === 'simple' ? 'Draft & editing' : workspaceTab === 'inbox' ? 'Inbox' : workspaceTab === 'bot' ? 'Qwen Editor' : 'Sources'}</strong>
+          {' · '}{workspaceTab === 'simple' ? 'Read the source, edit the article and choose its photograph in one place.' : workspaceTab === 'inbox' ? 'Fetch and triage stories. Filter the queue and open an editor.' :
             workspaceTab === 'bot' ? 'Open a story to write, polish, and save with Qwen.' :
             'Manage approved sources and automation settings safely.'}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           <button type="button" className="admin-button admin-primary" onClick={() => {
-            goToWorkspace('bot');
+            goToWorkspace('simple');
             if (nextDraftItem) openPendingEditor(nextDraftItem)
           }} disabled={!nextDraftItem || queueEditing || queueLoading}>
             {nextDraftItem ? 'Open next story editor' : 'No undrafted stories on this page'}
           </button>
-          <button type="button" className="admin-button admin-light" disabled={queueEditing} onClick={() => { setQueueStatusFilter('needs_review'); goToWorkspace('inbox') }}>
+          <button type="button" className="admin-button admin-light" disabled={queueEditing} onClick={() => { setQueueStatusFilter('needs_review'); goToWorkspace('simple') }}>
             Review prepared drafts
           </button>
         </div>
         <p style={{ fontSize: 12, color: '#475569', margin: '10px 0 0' }}>Page filters cover the database; local duplicate and priority analysis covers only the loaded page.</p>
       </div>
+      {workspaceTab === 'simple' && <PrimeSimpleEditingDesk
+        queue={queue} media={queueMedia} total={queueTotal} page={queuePage} stage={queueStatusFilter} search={queueSearch}
+        loading={queueLoading} error={queueError} busy={Boolean(manualSavingId || preparingId || reviewBusyId || convertingId || fetching || saving)}
+        editorId={manualEditorId} manualDrafts={manualDrafts} feedback={draftFeedback}
+        onStage={setQueueStatusFilter} onSearch={setQueueSearch} onPage={setQueuePage}
+        onRefresh={()=>loadQueue({preserveReports:true})}
+        onOpen={openPendingEditor} onClose={()=>setManualEditorId(null)}
+        onChange={(id,body)=>setManualDrafts(prev=>({...prev,[id]:body}))}
+        onSave={(item,body)=>saveManualDraft(item,body)}
+        onPhotoPlan={savePhotoPlan} onSelectMedia={saveSelectedMedia}
+        onAdvanced={item=>{ goToWorkspace('inbox'); setExpandedDraftId(item.id); if(item.review_status==='pending')openPendingEditor(item) }}
+        onOpenWebsiteDraft={onOpenWebsiteDraft}
+      />}
       {message && <p role="status" style={{ padding: 12, background: '#f1f5f9', borderRadius: 8, overflowWrap: 'anywhere' }}>{message}</p>}
       {workspaceTab === 'settings' && <button type="button" className="admin-button admin-light" disabled={loading || saving} onClick={reload}>↻ Refresh news sources</button>}
       {loading ? (workspaceTab === 'settings' && <p role="status">Loading news source settings…</p>) : <>

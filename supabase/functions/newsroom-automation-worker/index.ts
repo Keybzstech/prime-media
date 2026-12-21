@@ -6,7 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { chooseAutomatedDraftAction, isEligibleForAutomatedPreparation, scheduledResearchPayload, planResearchLanes, planRoutineResearchLanes, authorizedResearchSource, rankResearchQueueCandidates, researchHoldRetryMinutes } from '../_shared/automationPolicy.mjs'
 import { calculateAutomationRunStatus } from '../_shared/automationRunStatus.mjs'
 import { processTrustedPublicationBatch } from '../_shared/publicationHandoff.mjs'
-import { processManualVerificationDrafts } from '../_shared/manualVerificationDraft.mjs'
+import { processManualVerificationDrafts, retainPrivateSourceContext } from '../_shared/manualVerificationDraft.mjs'
 
 import { rankPhotoLeads, discoverPhotoLeads, availablePhotoProviders, photoRecoveryProviders, oldestPhotoRow, cataloguePayloadError, isCatalogueOverload, PHOTO_DISCOVERY_RETRY_MS, PHOTO_NO_MATCH_RETRY_MS } from '../_shared/scheduledPhotoDiscovery.mjs'
 
@@ -1250,6 +1250,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
           .eq('usage_permission', 'approved')
           .neq('rights_status', 'revoked')
         if (researchSourcesError) throw researchSourcesError
+        const sourceRegistry = researchSources || []
         const researchSourceIds = (researchSources || []).map((source: { id: string }) => source.id)
         const researchNow = new Date().toISOString()
         const researchCutoff = new Date(Date.now()-60*60000).toISOString()
@@ -1353,7 +1354,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             source?.source_id === primaryEvidence.source_id && source?.url === primaryEvidence.url &&
             source?.evidence_type === 'authorized_primary_article_text')
           const evidenceSources = primaryEvidence && !primaryAlreadyIncluded ? [primaryEvidence, ...researchSources] : researchSources
-          const evidence = {
+          let evidence = {
             ok: true, function_version: result.function_version, mode: result.mode, research_summary: result.research_summary,
             research_pack: result.research_pack, sources: evidenceSources, primary_source: primaryEvidence,
             original_source: result.original_source ?? null,
@@ -1368,6 +1369,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
             .is('published_article_id',null).is('rewritten_draft',null).eq('research_editorial_done',false).neq('research_status','candidate_ready').maybeSingle()
           if (previousError) throw previousError
           if (!previous) return
+          // Keep the editor's authorized matching source/preview across a temporary
+          // fetch failure. Strict independent research readiness is unchanged.
+          const currentPublisher = (sourceRegistry || []).find((source: any) => source.id === candidate.source_id)
+          evidence = retainPrivateSourceContext(evidence, previous.research_evidence, candidate, currentPublisher)
           if (previous.research_evidence != null) {
             const {error: archiveError} = await db.from('newsroom_research_evidence_archive').insert({
               queue_id: candidate.id, source_id: candidate.source_id, prior_research_status: previous.research_status,
@@ -1394,7 +1399,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             ? {...priorPhoto,vision:null}
             : priorPhoto
           const { data: saved, error: saveError } = await db.from('newsroom_ingestion_queue')
-            .update({ research_evidence: evidence, source_images: nextSourceImages, source_full_text: primaryEvidence?.text ? String(primaryEvidence.text).slice(0,50000) : (previous.source_full_text || null), full_text_permission: previous.full_text_permission || 'not_approved',
+            .update({ research_evidence: evidence, source_images: nextSourceImages, source_full_text: evidence.primary_source?.text ? String(evidence.primary_source.text).slice(0,50000) : (previous.source_full_text || null), full_text_permission: previous.full_text_permission || 'not_approved',
               ...(originalImage ? {photo_discovery:nextPhotoDiscovery} : {}),
               research_attempted_at: new Date().toISOString(), research_status: ready ? 'candidate_ready' : 'held',
               research_next_attempt_at: ready ? null : isoAfter(researchHoldRetryMinutes(candidate)),
@@ -1413,6 +1418,23 @@ Deno.serve(async (request: Request): Promise<Response> => {
       } catch (error) {
         report.errors.push(`Research continuation: ${error instanceof Error ? error.message : 'Research request failed'}`)
       }
+    }
+
+    // In automatic mode, prepare one private source-only editor preview only
+    // when no strict-gate candidate is available and the local fleet is idle.
+    // Unlike manual drafts, these previews leave rewritten_draft unset.
+    if (!configFailure && settings.publishing_mode === 'automatic' && !blogQueueAvailable &&
+        report.research_ready === 0 && report.local_jobs_pending === 0 &&
+        Deno.env.get('PRIME_MEDIA_LOCAL_QUEUE_ENABLED') === 'true') {
+      try {
+        const verification = await processManualVerificationDrafts(db, settings)
+        report.manual_verification_submitted = verification.submitted
+        report.manual_verification_pending = verification.pending
+        report.manual_verification_saved = verification.saved
+        report.manual_verification_screened_out = verification.screened_out
+        report.local_jobs_pending += verification.pending
+        for (const error of verification.errors) report.errors.push('Private editor preview: ' + error)
+      } catch(error) { report.errors.push('Private editor preview: '+(error instanceof Error ? error.message : String(error))) }
     }
 
     runStatus = calculateAutomationRunStatus(report, { configFailure })
