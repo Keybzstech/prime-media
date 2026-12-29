@@ -59,6 +59,18 @@ test('a busy provider stops after one HTTP 500, not three retries',async()=>{
   assert.equal(calls,1); assert.equal(result.status,'unavailable')
   assert.match(result.providers['Wikimedia Commons'].error,/overloaded|rate limited/i)
 })
+test('scheduled photo discovery runs only one focused query per provider',async()=>{
+  const calls=[]
+  const transport=async(url,init={})=>{
+    calls.push(String(url))
+    if(String(url).includes('/w/rest.php/v1/search/page')) return new Response(JSON.stringify({pages:[]}),{status:200,headers:{'Content-Type':'application/json'}})
+    if(String(url).includes('api.openverse.org')) return new Response(JSON.stringify({results:[]}),{status:200,headers:{'Content-Type':'application/json'}})
+    throw new Error('Unexpected photo provider request')
+  }
+  const result=await discoverPhotoLeads({title:'Nairobi apartment mortgage'},transport,{maxQueries:1,maxAttempts:1,timeoutMs:8000})
+  assert.equal(result.queries.length,1)
+  assert.equal(calls.length,2)
+})
 test('scheduled photo discovery caps provider queries, retries and timeouts',async()=>{
   const calls=[]
   const transport=async(url,init={})=>{
