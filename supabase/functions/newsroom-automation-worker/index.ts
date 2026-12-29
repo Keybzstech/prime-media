@@ -535,7 +535,7 @@ async function importVerifiedPhoto(
       licence_url: lead.licenceUrl,
       rights_basis: 'licensed_provider'
     }),
-    signal: AbortSignal.timeout(45000)
+    signal: AbortSignal.timeout(20000)
   })
   if (!downloadResponse.ok) {
     const reason = await downloadResponse.clone().text().catch(() => '')
@@ -1043,6 +1043,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
           let result
           try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_full_text:photoItem.source_full_text || (Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.find((source:any)=>source?.evidence_type==='authorized_primary_article_text')?.text : '') || '',research_context:(Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.map((source:any)=>String(source?.text || '').slice(0,3000)).join(' ') : ''),source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init), {
             providerNames,
+            // Scheduled work uses one focused query and one short attempt per catalogue.
+            maxQueries:1,
+            maxAttempts:1,
+            timeoutMs:12000,
             previousProviders: photoItem.photo_discovery_attempted_at &&
               now - Date.parse(photoItem.photo_discovery_attempted_at) < PHOTO_NO_MATCH_RETRY_MS
               ? photoItem.photo_discovery?.providers : undefined
@@ -1102,7 +1106,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
             } else {
               let attached = false
               const failures: string[] = []
-              for (const lead of mergedLeads.slice(0,3)) {
+              // Import one image per worker run; remaining licensed leads stay queued for a later retry.
+              for (const lead of mergedLeads.slice(0,1)) {
                 report.photo_discovery_import_attempted++
                 try {
                   const outcome = await importVerifiedPhoto(db, photoItem, lead, serviceKey, cronSecret, projectUrl, settings.publishing_mode==='automatic')
