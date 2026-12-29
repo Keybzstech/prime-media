@@ -469,6 +469,11 @@ function imageDimensions(bytes: Uint8Array, mime: string): { width: number; heig
 // Advance through the ranked, verified discovery leads instead of retrying the
 // same three indefinitely. Cursor state is private queue metadata; no publication
 // or image-rights status is modified.
+function isPermanentPhotoCandidateFailure(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error || '')
+  return /Verified image dimensions are outside the newsroom media limits/i.test(message)
+}
+
 function photoImportRetryBatch(leads: any[], rawCursor: unknown, limit = 3): { batch: any[]; nextCursor: number } {
   if (!Array.isArray(leads) || !leads.length) return { batch: [], nextCursor: 0 }
   const parsed = Number(rawCursor)
@@ -1113,7 +1118,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
                   const outcome = await importVerifiedPhoto(db, photoItem, lead, serviceKey, cronSecret, projectUrl, settings.publishing_mode==='automatic')
                   if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
                    report.photo_discovery_import_skipped++
-                } catch (error) { failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed') }
+                } catch (error) {
+              if (isPermanentPhotoCandidateFailure(error)) {
+                // The retry cursor has already advanced. Skip this unusable candidate
+                // without marking the entire scheduled run failed or retrying it forever.
+                report.photo_discovery_import_skipped++
+                continue
+              }
+              failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed')
+            }
               }
               if (!attached && failures.length) {
                 report.photo_discovery_import_errors++
