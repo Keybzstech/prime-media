@@ -24,6 +24,10 @@ After downloading and extracting this ZIP, you can run `UPLOAD-TO-GITHUB.ps1` fr
 3. Configure local browser-safe Supabase variables in `.env.local` (never commit this file).
 4. Run `npm run dev`.
 
-## Netlify
+## Cloudflare Pages — canonical production
 
-The existing `netlify.toml` defines `npm run build` and publishes `dist`. Verify the build scripts and Supabase environment variables before enabling production deployments.
+The canonical public website is `https://the-prime-media.pages.dev`. Production frontend hosting is intended to run on Cloudflare Pages from the `main` branch, with `npm run build` and `dist` as the build output. Configure the required public environment variables and verified publisher contact details before deployment. Follow [CLOUDFLARE_PAGES_DEPLOYMENT.md](./CLOUDFLARE_PAGES_DEPLOYMENT.md) for the release checklist.
+
+## Legacy Netlify configuration
+
+The existing `netlify.toml` is retained for compatibility and any legacy preview use. Netlify is not the canonical production frontend. Do not switch production traffic to Netlify or rename/delete the existing Netlify site as part of routine releases.
