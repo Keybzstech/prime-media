@@ -81,8 +81,8 @@ test('continuation and photo desk execute before new research; automatic photo l
  assert.match(draft,/prime_media_validate_auto_research/)
  assert.match(draft,/prime_media_researched_article_v17_/)
 })
-test('all four Edge Function entrypoints parse as TypeScript',()=>{
- for(const path of ['news-automation','news-article-research','news-editorial-draft','newsroom-automation-worker']) {
+test('all six core Edge Function entrypoints parse as TypeScript',()=>{
+ for(const path of ['news-automation','news-article-research','news-editorial-draft','newsroom-automation-worker','news-image-search','news-image-download']) {
   const source=readFileSync(new URL('../'+path+'/index.ts',import.meta.url),'utf8')
   assert.doesNotThrow(()=>stripTypeScriptTypes(source,{mode:'strip'}),path)
  }
