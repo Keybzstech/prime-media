@@ -768,7 +768,7 @@ async function searchCommons(query, fetcher, article, options = {}) {
   })
   const payload = await fetchProviderJson(
     'https://commons.wikimedia.org/w/api.php?' + infoParams,
-    'Wikimedia Commons', fetcher
+    'Wikimedia Commons', fetcher, options
   )
   return candidates(payload, query, article || { title: query })
 }
