@@ -535,7 +535,7 @@ async function importVerifiedPhoto(
       licence_url: lead.licenceUrl,
       rights_basis: 'licensed_provider'
     }),
-    signal: AbortSignal.timeout(20000)
+    signal: AbortSignal.timeout(12000)
   })
   if (!downloadResponse.ok) {
     const reason = await downloadResponse.clone().text().catch(() => '')
@@ -858,7 +858,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         const endpoint = `${url.replace(/\/$/, '')}/functions/v1/news-editorial-draft`
         const response = await fetch(endpoint, {
           method: 'POST',
-          signal: AbortSignal.timeout(130_000),
+          signal: AbortSignal.timeout(45_000),
           headers: {
             'Content-Type': 'application/json',
             'apikey': serviceKey,
@@ -1046,7 +1046,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             // Scheduled work uses one focused query and one short attempt per catalogue.
             maxQueries:1,
             maxAttempts:1,
-            timeoutMs:12000,
+            timeoutMs:8000,
             previousProviders: photoItem.photo_discovery_attempted_at &&
               now - Date.parse(photoItem.photo_discovery_attempted_at) < PHOTO_NO_MATCH_RETRY_MS
               ? photoItem.photo_discovery?.providers : undefined
@@ -1150,7 +1150,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         if (candidate) {
           const res = await fetch(`${url.replace(/\/$/, '')}/functions/v1/news-editorial-draft`, {
             method:'POST', headers:{Authorization:`Bearer ${serviceKey}`,apikey:serviceKey,'Content-Type':'application/json','x-newsroom-cron-secret':expected},
-            body:JSON.stringify({action:'continue_researched_article',item_id:candidate.id}), signal:AbortSignal.timeout(130_000)
+            body:JSON.stringify({action:'continue_researched_article',item_id:candidate.id}), signal:AbortSignal.timeout(45_000)
           }).catch(() => new Response('{}', {status:504}))
           const result = await res.json().catch(()=>({}))
           const pending = res.status === 202 && result.error_code === 'AI_LOCAL_JOB_PENDING'
@@ -1377,7 +1377,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             method: 'POST',
             headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json', 'x-newsroom-cron-secret': expected },
             body: JSON.stringify(scheduledResearchPayload(candidate.id, paid)),
-            signal: AbortSignal.timeout(60000)
+            signal: AbortSignal.timeout(30000)
           }).catch(() => new Response('{}', { status: 504 }))
           const result = await response.json().catch(() => ({}))
           const ready = response.ok && result.ok === true && result.research_ready === true
