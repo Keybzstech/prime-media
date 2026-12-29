@@ -62,16 +62,17 @@ test('a busy provider stops after one HTTP 500, not three retries',async()=>{
 test('scheduled photo discovery caps provider queries, retries and timeouts',async()=>{
   const calls=[]
   const transport=async(url,init={})=>{
-    calls.push({url:String(url),signal:init.signal})
-    if(String(url).includes('/w/rest.php/v1/search/page')) return new Response(JSON.stringify({pages:[]}),{status:200,headers:{'Content-Type':'application/json'}})
-    if(String(url).includes('api.openverse.org')) throw new Error('network timeout')
+    const value=String(url)
+    calls.push({url:value,signal:init.signal})
+    if(value.includes('/w/rest.php/v1/search/page')) return new Response(JSON.stringify({pages:[{id:1,title:'File:Nairobi.jpg',thumbnail:{mimetype:'image/jpeg'}}]}),{status:200,headers:{'Content-Type':'application/json'}})
+    if(value.includes('/w/api.php?') || value.includes('api.openverse.org')) throw new Error('network timeout')
     throw new Error('Unexpected photo provider request')
   }
   const result=await discoverPhotoLeads({title:'Nairobi apartment mortgage'},transport,{maxQueries:1,maxAttempts:1,timeoutMs:12000})
   assert.equal(result.queries.length,1)
-  assert.equal(calls.length,2)
+  assert.equal(calls.length,3)
   assert.ok(calls.every(call=>call.signal))
-  assert.equal(result.providers['Wikimedia Commons'].status,'success')
+  assert.equal(result.providers['Wikimedia Commons'].status,'unavailable')
   assert.equal(result.providers.Openverse.status,'unavailable')
 })
 test('recovery does not re-query a successful provider during unavailable-provider window',()=>{
