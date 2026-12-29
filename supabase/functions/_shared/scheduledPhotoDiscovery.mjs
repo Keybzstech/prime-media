@@ -1,4 +1,4 @@
-import { newsPhotoQueries } from './photoQueryPlan.mjs'
+import { groundedPersonNames, newsPhotoQueries } from './photoQueryPlan.mjs'
 export const MIN_RELEVANCE_SCORE = 2
 
 const stop = new Set(`the a an of in on to for and or as at by from with is are was were after before over new latest news says said has have had who what when where why how its their his her this that these those about into amid during against from report reports according alleged accused former official officials president governor minister say live update updates today yesterday announced announces hopes calls bid appeal visit visits visiting workers state go-slow looks set survive risks mount but however expected remain position company's company companies following moving align following will would could should been being it its they them their he she we our you your`.toLowerCase().split(/\s+/))
@@ -405,7 +405,7 @@ export function scorePhotoRelevance(article, candidateTitle, candidateDescriptio
   const title = typeof article === 'string' ? article : String(article?.title || '')
   const context = typeof article === 'string' ? '' : [
     article?.summary, article?.excerpt, article?.sourceExcerpt, article?.source_excerpt,
-    article?.category, article?.location, article?.tags, article?.body
+    article?.category, article?.location, article?.tags, article?.body, article?.source_full_text, article?.research_context
   ].flatMap(value => Array.isArray(value) ? value : [value]).filter(Boolean).join(' ')
 
   const headline = tokenSet(title)
@@ -479,7 +479,7 @@ export function scoreIllustrativePhotoRelevance(article, candidateTitle, candida
   const title = typeof article === 'string' ? article : String(article?.title || '')
   const context = typeof article === 'string' ? '' : [
     article?.summary, article?.excerpt, article?.sourceExcerpt,
-    article?.source_excerpt, article?.category, article?.tags
+    article?.source_excerpt, article?.category, article?.tags, article?.research_context
   ].flatMap(value => Array.isArray(value) ? value : [value]).filter(Boolean).join(' ')
 
   const entities = new Set(headlineEntityGroups(title).flat())
@@ -544,8 +544,13 @@ export function verifiedLicense(label, url) {
 
 function primarySubjectPhotoScore(article, candidateTitle) {
   const title = typeof article === 'string' ? article : String(article?.title || '')
+  const names = typeof article === 'object' ? groundedPersonNames(article) : []
+  // A catalogued portrait of a named participant can illustrate the article,
+  // but is not evidence that the photograph depicts the reported event.
+  if (names.some(name => containsPhrase(candidateTitle,name))) return 9
   const groups = headlineEntityGroups(title)
-  if (groups.length < 2 || !groups[0]?.length) return 0
+  const locationContext = typeof article === 'object' ? [article.source_excerpt,article.research_context,article.location].filter(Boolean).join(' ') : ''
+  if (groups.length < 2 || !groups[0]?.length || isLocationEntityGroup(groups[0],title,locationContext,article)) return 0
   return containsPhrase(candidateTitle, groups[0].join(' '))
     ? 5 + groups[0].length * 2
     : 0
@@ -588,7 +593,7 @@ export function openverseCandidates(payload, query = '', article = { title: quer
     const description = plain(x.description)
     const width = Number(x.width) || 0, height = Number(x.height) || 0
     const directScore = scorePhotoRelevance(article, title, description)
-    const illustrativeScore = directScore ? 0 : scoreIllustrativePhotoRelevance(article, title, description)
+    const illustrativeScore = directScore ? 0 : primarySubjectPhotoScore(article,title) || scoreIllustrativePhotoRelevance(article, title, description)
     const score = directScore || illustrativeScore
     if (score < MIN_RELEVANCE_SCORE) return []
     const declaredLicence = publicHttps(x.license_url)
@@ -811,7 +816,7 @@ export function photoDiscoveryStatus(leads, providerStatus) {
 
 export const PHOTO_PROVIDERS = Object.freeze(['Wikimedia Commons', 'Openverse'])
 export const PHOTO_DISCOVERY_RETRY_MS = 30 * 60 * 1000
-export const PHOTO_NO_MATCH_RETRY_MS = 6 * 60 * 60 * 1000
+export const PHOTO_NO_MATCH_RETRY_MS = 60 * 60 * 1000
 
 // Database state is authoritative; an absent row means no recorded cooldown.
 // Do not send any catalogue requests for a provider with an active cooldown.
@@ -829,9 +834,12 @@ export function availablePhotoProviders(states, now = Date.now()) {
 // On a short recovery retry, don't re-query the catalogue that already worked.
 export function photoRecoveryProviders(ready, discovery, attemptedAt, now = Date.now()) {
   const previous = Date.parse(attemptedAt || '')
+  const unavailableReady = ready.filter(name => discovery?.providers?.[name]?.status === 'unavailable')
   if (!Number.isFinite(previous) || now - previous >= PHOTO_NO_MATCH_RETRY_MS) return [...ready]
+  // Retry providers that previously timed out as soon as their provider cooldown has expired.
+  if (unavailableReady.length && now - previous >= 60_000) return unavailableReady
   if (now - previous < PHOTO_DISCOVERY_RETRY_MS || discovery?.status !== 'unavailable') return []
-  return ready.filter(name => discovery?.providers?.[name]?.status === 'unavailable')
+  return unavailableReady
 }
 
 export function oldestPhotoRow(rows) {
@@ -845,7 +853,7 @@ export async function discoverPhotoLeads(input, fetcher = fetch, options = {}) {
   const item = typeof input === 'string' ? { title: input } : (input || {})
   const title = String(item.title || '')
   const originalUrl = String(item.originalUrl || item.original_url || '')
-  const context = [item.sourceName, item.source_name, item.sourceExcerpt, item.source_excerpt, item.category, item.location, item.tags]
+  const context = [item.sourceName, item.source_name, item.sourceExcerpt, item.source_excerpt, item.source_full_text, item.sourceFullText, item.body, item.vision_description, item.category, item.location, item.tags]
     .flatMap(value => Array.isArray(value) ? value : [value])
     .filter(Boolean).join(' ').slice(0, 1200)
   const queries = newsPhotoQueries(item)
