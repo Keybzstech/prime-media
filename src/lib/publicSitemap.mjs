@@ -33,9 +33,9 @@ export function buildPublicSitemap(articles, origin) {
   const urls = [...entries].map(([loc, lastmod]) => {
     const modified = lastmod ? '<lastmod>' + escapeXml(lastmod) + '</lastmod>' : ''
     return '<url><loc>' + escapeXml(loc) + '</loc>' + modified + '</url>'
-  }).join('\\n  ')
+  }).join('\n  ')
 
-  return '<?xml version="1.0" encoding="UTF-8"?>\\n' +
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\\n  ' +
-    urls + '\\n</urlset>\\n'
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  ' +
+    urls + '\n</urlset>\n'
 }
