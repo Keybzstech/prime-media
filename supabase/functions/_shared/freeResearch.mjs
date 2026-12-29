@@ -29,7 +29,8 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
   if(!u || (Number.isFinite(date) && Math.abs(date-eventTime)>3*86400000) || (orig && independence(u)===independence(orig)) || seen.has(u.href))continue;
   const headline=String(row.title || '').slice(0,350), found=new Set(terms(headline));
   const overlap=wanted.filter(t=>found.has(t)).length;
-  if(overlap<2 || overlap/Math.min(wanted.length,8)<0.5)continue;
+  // Metadata leads may be broader; registered-feed and evidence gates below remain strict.
+  if(overlap<2 || overlap/Math.min(wanted.length,8)<0.25)continue;
   seen.add(u.href);out.push({provider:String(row.provider || '').slice(0,40),title:headline,url:u.href,published_at:Number.isFinite(date)?new Date(date).toISOString():'',kind:'discovery_only'});
   if(out.length>=12)break;
  }
@@ -39,14 +40,16 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
 // evidence, rather than spend credits on unrelated or restricted sites.
 export function tavilySearchHosts(sources, original, originalSourceId, existing=[]) {
  const orig=safeUrl(original); if(!orig)return [];
- const covered=new Set((existing||[]).filter(s=>s.evidence_type==='authorized_article_text').map(s=>safeUrl(s.url)).filter(Boolean).map(independence));
+ const covered=new Set((existing||[]).map(s=>safeUrl(s.url)).filter(Boolean).map(independence));
  const hosts=[];
- // Once an authorized article supplies sufficient depth, RSS-only partners can
- // provide the second corroborating publisher. They never become extraction targets.
- const hasDeepEvidence=(existing||[]).some(s=>s.evidence_type==='authorized_article_text' && evidenceWordCount(s.text)>=275);
+ // Search all enabled, approved RSS publishers as metadata leads. A later step
+ // may use only the registered publisher feed excerpt unless full-text extraction
+ // has separately documented permission. Search results themselves are never evidence.
  for(const s of sources||[]) {
   const u=safeUrl(s.source_homepage);
-  if(!u || s.id===originalSourceId || s.source_type!=='rss' || (!canExtractResearchText(s) && !(hasDeepEvidence && approvedResearchPublisher(s))) || independence(u)===independence(orig) || covered.has(independence(u)))continue;
+  if(!u || s.id===originalSourceId || s.enabled!==true || s.usage_permission!=='approved' ||
+     s.rights_status==='revoked' || s.source_type!=='rss' ||
+     independence(u)===independence(orig) || covered.has(independence(u)))continue;
   const host=u.hostname.toLowerCase().replace(/^www\./,'');
   if(!hosts.includes(host))hosts.push(host);
   if(hosts.length>=30)break;
