@@ -3,7 +3,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import { buildPublicSeo, safeJsonLd } from '../src/lib/publicSeo.mjs'
-import { publicSummary } from '../src/lib/publicArticleContent.mjs'\nimport { buildPublicSitemap } from '../src/lib/publicSitemap.mjs'
+import { publicSummary } from '../src/lib/publicArticleContent.mjs'
+import { buildPublicSitemap } from '../src/lib/publicSitemap.mjs'
 
 const projectRoot = process.cwd()
 const distDir = path.join(projectRoot, 'dist')
