@@ -1,6 +1,6 @@
 {
   "project_ref": "lmvvilcrnbjezzltgegz",
-  "status": "82 active source migrations. The 20 December 2026 production migration history is reconciled, including the already-applied strict-gate corrective migration. Older production history has not been fully reconciled. Do NOT replay the migration directory or use an unconditional db push against production.",
+  "status": "Migration reconciliation incomplete: 131 production versions, 82 repository source files, 53 applied production versions missing from this branch, and 4 branch migrations not applied in production. Production migration replay is blocked.",
   "migration_count": 82,
   "migrations": [
     {
@@ -548,5 +548,23 @@
       "name": "prime_media_article_minimum_180_words"
     }
   ],
-  "reconciliation_note": "As of 2026-12-29, the live Supabase project has 131 applied migration versions while this branch contains 82 SQL migration files. 53 applied production migrations are absent from this branch. Do not replay this directory or run an unconditional db push until the missing SQL sources are recovered, hashed, reviewed and reconciled."
+  "reconciliation_note": "As of 2026-12-29, live Supabase has 131 applied migration versions. This branch has 82 migration files: 53 production-applied versions are missing from the repository and 4 repository migrations are not applied in production. Recover and hash the missing SQL sources, review the four unapplied migrations, then establish a verified baseline. Do not replay this directory or run an unconditional db push.",
+  "repository_migrations_not_applied_in_production": [
+    {
+      "version": "20261212000100",
+      "filename": "20261212000100_prime_media_image_management_authorization.sql"
+    },
+    {
+      "version": "20261214000100",
+      "filename": "20261214000100_prime_media_historical_published_image_recovery.sql"
+    },
+    {
+      "version": "20261214000200",
+      "filename": "20261214000200_prime_media_historical_image_recovery_bulk.sql"
+    },
+    {
+      "version": "20261214000400",
+      "filename": "20261214000400_prime_media_editorial_revisions_visibility_official_replies.sql"
+    }
+  ]
 }
