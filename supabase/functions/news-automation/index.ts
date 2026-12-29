@@ -16,6 +16,8 @@ type Source = { id: string; name: string; feed_url: string; source_homepage: str
 // still requires a verified Supabase session and an administrator profile.
 function allowedOrigins(): string[] {
   const local = [
+    'https://the-prime-media.pages.dev',
+    'https://98b5f7b5.the-prime-media.pages.dev',
     'https://the-prime-media.netlify.app', 'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:5199',
@@ -658,3 +660,4 @@ Deno.serve(async (request: Request): Promise<Response> => {
     return respond(origin, 500, { error: 'Unexpected news automation error. See Edge Function logs.' })
   }
 })
+
