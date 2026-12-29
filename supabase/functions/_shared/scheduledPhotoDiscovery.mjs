@@ -682,9 +682,11 @@ function retryAfterMs(value) {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null
 }
 
-async function fetchProviderJson(url, provider, fetcher) {
+async function fetchProviderJson(url, provider, fetcher, options = {}) {
+  const maxAttempts = Math.max(1, Math.min(3, Math.trunc(Number(options.maxAttempts) || 3)))
+  const timeoutMs = Math.max(3000, Math.min(20000, Math.trunc(Number(options.timeoutMs) || 20000)))
   let lastError
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     checkProvider(provider, fetcher)
     await waitForProviderSlot()
     checkProvider(provider, fetcher)
@@ -692,14 +694,14 @@ async function fetchProviderJson(url, provider, fetcher) {
     try {
       res = await fetcher(url, {
         redirect: 'error',
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(timeoutMs),
         headers: { Accept: 'application/json', 'User-Agent': 'PrimeMediaNewsroom/2.2 (https://the-prime-media.netlify.app; Prime Media newsroom photo discovery)' }
       })
     } catch (error) {
       lastError = error
       const message = String(error?.message || error)
       const retryable = /fetch failed|failed to fetch|network|timeout|timed out|connection|dns|temporarily unavailable/i.test(message)
-      if (!retryable || attempt === 3) throw Error(`${provider} unavailable after ${attempt} attempt(s): ${message}`)
+      if (!retryable || attempt === maxAttempts) throw Error(`${provider} unavailable after ${attempt} attempt(s): ${message}`)
       await new Promise(resolve => setTimeout(resolve, Math.min(8000, attempt * attempt * 1200)))
       continue
     }
@@ -717,7 +719,7 @@ async function fetchProviderJson(url, provider, fetcher) {
       deferProvider(provider, fetcher, wait)
     }
     const retryable = [408, 425, 429].includes(res.status) || res.status >= 500
-    if (!retryable || attempt === 3) {
+    if (!retryable || attempt === maxAttempts) {
       await res.body?.cancel?.().catch(() => undefined)
       throw Error(`${provider} HTTP ${res.status}${res.status === 429 ? ' (rate limited)' : ''}`)
     }
@@ -740,7 +742,7 @@ export function commonsSearchPageIds(searchPayload) {
 }
 
 // Provider wrapper retains the searchCommons(value, fetcher) and searchOpenverse(value, fetcher) call contracts; article context is an additive third argument.
-async function searchCommons(query, fetcher, article) {
+async function searchCommons(query, fetcher, article, options = {}) {
   // Use Commons' REST search endpoint for candidate discovery. The Action API
   // generator=search endpoint can return cirrussearch-too-busy-error during
   // load; REST search/page has been tested as a lighter alternative. Fetch
@@ -748,7 +750,7 @@ async function searchCommons(query, fetcher, article) {
   const searchParams = new URLSearchParams({ q: query, limit: '32' })
   const searchPayload = await fetchProviderJson(
     'https://commons.wikimedia.org/w/rest.php/v1/search/page?' + searchParams,
-    'Wikimedia Commons', fetcher
+    'Wikimedia Commons', fetcher, options
   )
   const pageIds = commonsSearchPageIds(searchPayload)
   if (!pageIds.length) return []
@@ -771,9 +773,9 @@ async function searchCommons(query, fetcher, article) {
   return candidates(payload, query, article || { title: query })
 }
 
-async function searchOpenverse(query, fetcher, article) {
+async function searchOpenverse(query, fetcher, article, options = {}) {
   const params = new URLSearchParams({ q: query, page_size: '20', category: 'photograph', license: 'by,by-sa,cc0,pdm', mature: 'false' })
-  const payload = await fetchProviderJson('https://api.openverse.org/v1/images/?' + params, 'Openverse', fetcher)
+  const payload = await fetchProviderJson('https://api.openverse.org/v1/images/?' + params, 'Openverse', fetcher, options)
   return openverseCandidates(payload, query, article || { title: query })
 }
 
@@ -856,7 +858,8 @@ export async function discoverPhotoLeads(input, fetcher = fetch, options = {}) {
   const context = [item.sourceName, item.source_name, item.sourceExcerpt, item.source_excerpt, item.source_full_text, item.sourceFullText, item.body, item.vision_description, item.category, item.location, item.tags]
     .flatMap(value => Array.isArray(value) ? value : [value])
     .filter(Boolean).join(' ').slice(0, 1200)
-  const queries = newsPhotoQueries(item)
+  const maxQueries = Math.max(1, Math.min(3, Math.trunc(Number(options.maxQueries) || 3)))
+  const queries = newsPhotoQueries(item).slice(0, maxQueries)
   const query = queries[0] || ''
   if (query.length < 3) return { status: 'no_query', query, queries, leads: [], providers: {}, requires_editor_selection: true }
 
@@ -864,11 +867,11 @@ export async function discoverPhotoLeads(input, fetcher = fetch, options = {}) {
   const providerTasks = [
     {
       name: 'Wikimedia Commons',
-      search: () => searchWithFallback(value => searchCommons(value, fetcher, item), queries)
+      search: () => searchWithFallback(value => searchCommons(value, fetcher, item, options), queries)
     },
     {
       name: 'Openverse',
-      search: () => searchWithFallback(value => searchOpenverse(value, fetcher, item), queries)
+      search: () => searchWithFallback(value => searchOpenverse(value, fetcher, item, options), queries)
     }
   ]
 
