@@ -331,5 +331,222 @@
       "filename": "20261220193425_restore_strict_publication_and_active_research_permissions.sql",
       "sha256": "cc7b715d1bdb983f6d24b5420adf5d5de8ececf20d410c9ffd19193ec7eb4e80"
     }
-  ]
+  ],
+  "production_applied_migration_count": 131,
+  "repository_source_migration_count": 82,
+  "unreconciled_production_migrations": [
+    {
+      "version": "20261216214801",
+      "name": "prime_media_photo_provider_pause"
+    },
+    {
+      "version": "20261217053437",
+      "name": "prime_media_article_completeness_repair"
+    },
+    {
+      "version": "20261217063935",
+      "name": "prime_media_visible_text_publication_security_hardening"
+    },
+    {
+      "version": "20261217065916",
+      "name": "validate_published_body_revisions_and_align_word_message"
+    },
+    {
+      "version": "20261217070944",
+      "name": "hold_incomplete_archive_and_normalize_basketball_preview"
+    },
+    {
+      "version": "20261217073222",
+      "name": "apply_revision_image_with_copy_and_check_restoration"
+    },
+    {
+      "version": "20261218080916",
+      "name": "allow_automated_verified_media_imports"
+    },
+    {
+      "version": "20261218124029",
+      "name": "prime_newsroom_geo_route_v1"
+    },
+    {
+      "version": "20261219101252",
+      "name": "grant_service_role_read_for_manual_editorial_work"
+    },
+    {
+      "version": "20261219132556",
+      "name": "prime_media_clean_article_archive_20261219_v3"
+    },
+    {
+      "version": "20261219132733",
+      "name": "prime_media_clean_stale_ingestion_backlog_20261219"
+    },
+    {
+      "version": "20261219132850",
+      "name": "prime_media_clear_legacy_article_engagement_20261219"
+    },
+    {
+      "version": "20261219133322",
+      "name": "prime_media_enable_guarded_automatic_publishing_20261219_v2"
+    },
+    {
+      "version": "20261219134516",
+      "name": "prime_media_hold_stale_rss_items_20261219"
+    },
+    {
+      "version": "20261219134532",
+      "name": "prime_media_run_freshness_filtered_feed_20261219"
+    },
+    {
+      "version": "20261219134727",
+      "name": "prime_media_align_editorial_scheduler_interval_20261219"
+    },
+    {
+      "version": "20261220193631",
+      "name": "prime_media_photo_import_retry_timing"
+    },
+    {
+      "version": "20261221032257",
+      "name": "reconcile_strict_gate_and_requeue_invalid_candidates"
+    },
+    {
+      "version": "20261221043519",
+      "name": "repair_researched_draft_hostname_normalization"
+    },
+    {
+      "version": "20261221043721",
+      "name": "repair_automatic_verified_photo_handoff"
+    },
+    {
+      "version": "20261221082404",
+      "name": "clarify_actionable_newsroom_stage_counts"
+    },
+    {
+      "version": "20261222120043",
+      "name": "verified_article_gallery_production"
+    },
+    {
+      "version": "20261223030341",
+      "name": "repair_automatic_publication_pipeline"
+    },
+    {
+      "version": "20261223042701",
+      "name": "prime_media_unique_active_rss_source_url"
+    },
+    {
+      "version": "20261223154452",
+      "name": "add_secure_newsroom_bulk_publish"
+    },
+    {
+      "version": "20261224044545",
+      "name": "prime_public_site_navigation"
+    },
+    {
+      "version": "20261227074938",
+      "name": "prime_media_public_rpc_publication_guards"
+    },
+    {
+      "version": "20261227193011",
+      "name": "prime_media_comment_rls_and_ads_access_hotfix_20261227"
+    },
+    {
+      "version": "20261227193809",
+      "name": "prime_media_admin_settings_active_admin_guard"
+    },
+    {
+      "version": "20261227193819",
+      "name": "prime_media_newsletter_audience"
+    },
+    {
+      "version": "20261227193837",
+      "name": "prime_media_advertising_revenue_management"
+    },
+    {
+      "version": "20261227195122",
+      "name": "prime_media_public_sponsored_disclosure_guard"
+    },
+    {
+      "version": "20261228032237",
+      "name": "prime_media_admin_only_comment_moderation"
+    },
+    {
+      "version": "20261228034335",
+      "name": "prime_media_active_admin_ad_rpc_and_duplicate_indexes"
+    },
+    {
+      "version": "20261228034516",
+      "name": "prime_media_rls_auth_uid_initplan_optimization"
+    },
+    {
+      "version": "20261228034710",
+      "name": "prime_media_consolidate_role_action_permissive_policies"
+    },
+    {
+      "version": "20261228034840",
+      "name": "prime_media_profile_policy_active_admin_guard"
+    },
+    {
+      "version": "20261228035031",
+      "name": "prime_media_active_admin_sensitive_rpc_guards"
+    },
+    {
+      "version": "20261228035214",
+      "name": "prime_media_legacy_authorization_active_account_guards"
+    },
+    {
+      "version": "20261228035736",
+      "name": "prime_media_central_verified_staff_identity_guard"
+    },
+    {
+      "version": "20261228035901",
+      "name": "prime_media_staff_invitation_verified_issuer_recipient"
+    },
+    {
+      "version": "20261228040030",
+      "name": "prime_media_task_active_staff_authorization"
+    },
+    {
+      "version": "20261228040535",
+      "name": "prime_media_editorial_active_staff_and_revision_publish_guard"
+    },
+    {
+      "version": "20261228041018",
+      "name": "prime_media_verified_media_active_account_and_expiry_guard"
+    },
+    {
+      "version": "20261228041102",
+      "name": "prime_media_public_news_image_bucket_metadata_read"
+    },
+    {
+      "version": "20261228041218",
+      "name": "prime_media_analytics_active_account_guards"
+    },
+    {
+      "version": "20261228041541",
+      "name": "prime_media_tracking_repeat_view_and_campaign_lock"
+    },
+    {
+      "version": "20261228044436",
+      "name": "prime_media_audit_and_assignable_staff_identity_guard"
+    },
+    {
+      "version": "20261228044946",
+      "name": "prime_media_staff_only_table_active_identity_guards"
+    },
+    {
+      "version": "20261228045525",
+      "name": "prime_media_retire_unmapped_legacy_engagement"
+    },
+    {
+      "version": "20261228045546",
+      "name": "prime_media_public_reply_and_chat_timestamp_integrity"
+    },
+    {
+      "version": "20261228205934",
+      "name": "prime_media_article_minimum_150_words"
+    },
+    {
+      "version": "20261228210403",
+      "name": "prime_media_article_minimum_180_words"
+    }
+  ],
+  "reconciliation_note": "As of 2026-12-29, the live Supabase project has 131 applied migration versions while this branch contains 82 SQL migration files. 53 applied production migrations are absent from this branch. Do not replay this directory or run an unconditional db push until the missing SQL sources are recovered, hashed, reviewed and reconciled."
 }
