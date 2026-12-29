@@ -124,7 +124,7 @@ export function sourcePreflight({ sourceText, originalUrl, title }) {
   const evidenceWords = countWords(source)
   if (/THE PRIME MEDIA.*EDITORIAL RESEARCH PACK/i.test(String(sourceText || '')) && !primaryAuthorized) {
     if (publisherDomains.length < 2) issues.push(`Research pack has only ${publisherDomains.length} distinct publisher domain(s); at least two are required when no authorized original article is available.`)
-    if (evidenceWords < 180) issues.push(`Research pack contains ${evidenceWords} evidence words; at least 180 are required for multi-source fallback.`)
+    if (evidenceWords < 300) issues.push(`Research pack contains ${evidenceWords} evidence words; at least 300 independent evidence words are required for multi-source fallback.`)
   }
   return {
     ok: issues.length === 0,
@@ -264,7 +264,7 @@ export function assessEditorialDraft({ sourceText, body, originalUrl }) {
   const warnings = []
   const article = String(body || '').trim()
   const words = countWords(article)
-  if (words < 150) issues.push(`Draft is too short (${words} words). Add supported reporting, not filler.`)
+  if (words < 180) issues.push(`Draft is too short (${words} words). At least 180 original words are required; add supported reporting, not filler.`)
   if (words > 1300) warnings.push(`Draft is long (${words} words); check repetition and readability.`)
   const paragraphs = article.split(/\n\s*\n/).filter(part => part.trim() && !/^#{1,3}\s/.test(part.trim()))
   if (paragraphs.length < 3) issues.push('Needs at least three substantive, readable paragraphs.')
