@@ -2,10 +2,10 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {findLongVerbatimRun} from '../supabase/functions/_shared/articleAssembly.mjs'
 
-const source = 'The ministry said the decision would allow Kenyans to travel directly to Kuwait without the mandatory twenty one day stay in another country before returning home.'
+const source = 'The ministry confirmed that travel restrictions would remain in force until health authorities completed their assessment and issued updated guidance to travellers.'
 
 test('rejects a copied run of sixteen consecutive source words', () => {
-  const copied = 'The decision would allow Kenyans to travel directly to Kuwait without the mandatory twenty one day stay in another country before returning home.'
+  const copied = 'Officials said the ministry confirmed that travel restrictions would remain in force until health authorities completed their assessment and issued updated guidance to travellers.'
   const match = findLongVerbatimRun(copied, [{text: source}])
   assert.equal(match?.word_count, 16)
   assert.equal(match?.source_index, 0)
