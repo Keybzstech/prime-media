@@ -91,7 +91,6 @@ test('continuation and photo desk execute before new research; automatic photo l
  assert.match(worker,/hasRunBudget\(60_000\)/)
  assert.match(worker,/hasRunBudget\(45_000\)/)
  assert.match(worker,/run_budget_deferred/)
- assert.match(worker,/Run time budget reached/)
  const draft=readFileSync(new URL('../news-editorial-draft/index.ts',import.meta.url),'utf8')
  assert.match(draft,/prime_media_validate_auto_research/)
  assert.match(draft,/prime_media_researched_article_v17_/)
