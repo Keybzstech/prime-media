@@ -9,6 +9,8 @@ const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
 const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || ''
 
 const LOCAL_ORIGINS = [
+  'https://the-prime-media.pages.dev',
+  'https://the-prime-media.netlify.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:5199',
