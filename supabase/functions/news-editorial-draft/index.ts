@@ -554,7 +554,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
           )
           candidateBody = formatArticleContent(rewritten.content)
           candidateDraft = rewritten
-          if (articleWords(candidateBody) < 180 || findLongVerbatimRun(candidateBody, evidenceBrief, 16)) {
+          if (articleWords(candidateBody) < 180 || findLongVerbatimRun(candidateBody, sourceOverlapTexts, 16)) {
             console.warn('RESEARCH_DRAFT_ORIGINALITY_REWRITE_REJECTED', JSON.stringify({
               queue_item_id:record.id, attempt, word_count:articleWords(candidateBody),
               retryable:allowMore
