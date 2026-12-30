@@ -1507,7 +1507,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
       report.run_budget_deferred++
     }
 
-    if (report.run_budget_deferred > 0) report.errors.push(`Run time budget reached; ${report.run_budget_deferred} lower-priority stage(s) deferred to the next scheduled run.`)
     runStatus = calculateAutomationRunStatus(report, { configFailure })
     const { error: logError } = await db.from('newsroom_automation_run_log').insert({
       run_type: 'editorial_preparation',
