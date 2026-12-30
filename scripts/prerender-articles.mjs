@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import { buildPublicSeo, safeJsonLd } from '../src/lib/publicSeo.mjs'
 import { publicSummary } from '../src/lib/publicArticleContent.mjs'
+import { buildPublicSitemap } from '../src/lib/publicSitemap.mjs'
 
 const projectRoot = process.cwd()
 const distDir = path.join(projectRoot, 'dist')
@@ -204,6 +205,8 @@ async function main() {
 
   const baseHtml = await fs.readFile(indexPath, 'utf8')
   const articles = await fetchPublishedArticles()
+  await fs.writeFile(path.join(distDir, 'sitemap.xml'), buildPublicSitemap(articles, origin), 'utf8')
+  console.log(`[prerender] Wrote sitemap.xml with the homepage and ${articles.length} public article record(s).`)
   if (!articles.length) {
     // An empty published article catalogue is valid before publication.
     console.warn('[prerender] No public published articles found; no article pages generated.')
