@@ -128,8 +128,13 @@ export function rankResearchQueueCandidates(candidates, history, sources, option
     const prior = item.research_summary || item.research_evidence?.research_summary || {}
     const priorDomains = Math.min(3, Math.max(0, Number(prior.independent_source_count) || 0))
     const priorWords = Math.min(300, Math.max(0, Number(prior.evidence_word_count) || 0))
-    return { item,index,domains:matches.size,weight,evidenceWords,possibleReady,priorDomains,priorWords,authorized:authorizedResearchSource(source) }
-  }).sort((a,b)=>(options.automatic ? Number(b.possibleReady)-Number(a.possibleReady) : 0) ||
+    const oldDomains = new Set(Array.isArray(prior.publisher_domains) ? prior.publisher_domains.map(String) : [])
+    const newMatches = [...matches].filter(([domain])=>!oldDomains.has(domain)).map(([,value])=>value)
+    // Prior source counts are only a ranking signal. Advance the closest
+    // prospective two-publisher report when a new distinct lead is present.
+    const progress = priorDomains>=1 && priorWords>=300 && oldDomains.size>=1 && newMatches.length>0
+    return { item,index,domains:matches.size,weight,evidenceWords,possibleReady:possibleReady||progress,progress,priorDomains,priorWords,authorized:authorizedResearchSource(source) }
+  }).sort((a,b)=>(options.automatic ? Number(b.possibleReady)-Number(a.possibleReady) || Number(b.progress)-Number(a.progress) : 0) ||
     (options.automatic ? Math.max(Math.min(b.domains,3),b.priorDomains)-Math.max(Math.min(a.domains,3),a.priorDomains) : Math.min(b.domains,3)-Math.min(a.domains,3)) ||
     Math.min(b.weight,6)-Math.min(a.weight,6) ||
     (options.automatic ? Math.max(Math.min(b.evidenceWords,300),b.priorWords)-Math.max(Math.min(a.evidenceWords,300),a.priorWords) : 0) ||
@@ -141,4 +146,23 @@ export function researchHoldRetryMinutes(item, now = Date.now()) {
   const event = Date.parse(item?.source_published_at || item?.fetched_at || '')
   if (!Number.isFinite(event) || now-event < 7*86400000) return 60
   return now-event >= 21*86400000 ? 10080 : 4320
+}
+
+// Two candidate lanes should normally explore different stories, not repeat
+// one event with near-identical headlines. This is transient scheduling only:
+// no queue record is rejected or deleted, and missing dates fall back to FIFO.
+export function planRoutineResearchLanes(ranked, paidEnabled) {
+ const pool=selectResearchBatch(ranked,[],false);
+ if(pool.length<2)return pool.map((candidate,index)=>({candidate,paid:paidEnabled===true&&index===0}));
+ const first=pool[0], terms=previewWords(first.title);
+ const firstTime=Date.parse(first.source_published_at || '');
+ const sameEvent=other=>{
+   const otherTerms=previewWords(other.title), date=Date.parse(other.source_published_at || '');
+   if(!Number.isFinite(date)||!Number.isFinite(firstTime)||Math.abs(date-firstTime)>3*86400000||Math.min(terms.size,otherTerms.size)<4)return false;
+   const overlap=[...terms].filter(term=>otherTerms.has(term)).length;
+   return overlap>=4 && overlap/Math.min(terms.size,otherTerms.size)>=0.75;
+ };
+ const second=ranked.find(candidate=>candidate?.id && candidate.id!==first.id &&
+   (!first.original_url || first.original_url!==candidate.original_url) && !sameEvent(candidate)) || pool[1];
+ return [{candidate:first,paid:paidEnabled===true},{candidate:second,paid:false}];
 }
