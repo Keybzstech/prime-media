@@ -5,10 +5,17 @@ import {stripTypeScriptTypes} from 'node:module'
 import {chooseAutomatedDraftAction,rankResearchQueueCandidates,selectResearchBatch} from '../_shared/automationPolicy.mjs'
 import {tavilySearchRequest,tavilySearchHosts,approvedFeedHost,independentPublisherKey,rssEvidenceReady} from '../_shared/freeResearch.mjs'
 import {resolveRegisteredArticle,publisherFeedExcerpt,feedPublicationTimestamp} from '../_shared/publishingFeedIntake.mjs'
+import {calculateAutomationRunStatus} from '../_shared/automationRunStatus.mjs'
 const root='https://example.com'
 const source=(id,host,authorized=false)=>({id,source_homepage:'https://'+host,enabled:true,usage_permission:'approved',source_type:'rss',rights_status:authorized?'approved':'not_reviewed',full_text_research_allowed:authorized,rights_reference:authorized?'https://'+host+'/rights':null})
 const now=Date.parse('2026-12-20T02:00:00Z'),event=now-86400000
 const title='Regional drought threatens harvest'
+test('run-budget deferrals are partial work, not failed runs',()=>{
+ assert.equal(calculateAutomationRunStatus({run_budget_deferred:1}), 'partial')
+ assert.equal(calculateAutomationRunStatus({errors:['unexpected failure']}), 'failed')
+ assert.equal(calculateAutomationRunStatus({run_budget_deferred:1,research_ready:1}), 'partial')
+})
+
 test('automatic mode cannot generate a one-source draft, manual mode can',()=>{
  const item={full_text_permission:'approved',source_full_text:'a'.repeat(800)}
  assert.equal(chooseAutomatedDraftAction('automatic',item),null)
