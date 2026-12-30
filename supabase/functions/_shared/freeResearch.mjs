@@ -217,3 +217,49 @@ export function info360ArticleAllowed({canonical,author,notice,license,bodyText}
  if(!/originally published under creative commons by 360info/i.test(plainText(notice)))return false;
  return !/(?:all rights reserved|non[- ]commercial(?: use| purposes)? only|CC BY-NC|CC BY-ND|originally published (?:by|in|on)|republished (?:from|with permission|under)|reprinted (?:from|with permission)|sponsored content|paid partnership)/i.test(String(bodyText||''));
 }
+
+// Only previously accepted, same-item, dated references from the strict research
+// endpoint are eligible for retention. This is not publication authorization:
+// the caller still applies the current registry, title and independence checks.
+export function retainedResearchEvidence(previous, item, now = Date.now()) {
+ const origin=safeUrl(item?.original_url), saved=safeUrl(previous?.original_url);
+ const event=Date.parse(item?.source_published_at || '');
+ if(!origin || !saved || origin.href!==saved.href || !Number.isFinite(event) ||
+    now-event>72*3600000 || event>now || previous?.ok!==true ||
+    !['34-strict-corroboration-source-photo-reference','35-strict-corroboration-retained-evidence'].includes(previous.function_version) ||
+    !Array.isArray(previous.sources))return [];
+ return rankResearchEvidence(previous.sources.slice(0,20),origin.href).filter(source=>{
+   const date=Date.parse(source.published_at || '');
+   return source.source_id!==item.source_id && Number.isFinite(date) && date<=now &&
+          Math.abs(date-event)<=3*86400000 && typeof source.title==='string';
+ }).slice(0,12);
+}
+
+
+// Reuse only the exact, recent, server-captured body of an already matched
+// publisher article. The caller must still perform the current headline/date,
+// duplication and strict independence checks. Never infer publication rights.
+export function recentPrimaryResearchPage(row, source, articleUrl, now=Date.now()) {
+ const page=safeUrl(articleUrl), queued=safeUrl(row?.original_url), home=safeUrl(source?.source_homepage);
+ const packet=row?.research_evidence, primary=packet?.primary_source, saved=safeUrl(primary?.url);
+ if(!page || !queued || !home || !saved || page.href!==queued.href || page.href!==saved.href ||
+    page.hostname.replace(/^www\./,'')!==home.hostname.replace(/^www\./,'') ||
+    !sourceResearchUrlAllowed(page.href) || requiresArticleLicense(page.href) ||
+    !canExtractResearchText(source,now) || source?.source_type!=='rss' ||
+    (source.rights_expires_at!=null && !(Date.parse(source.rights_expires_at)>now)) ||
+    row?.source_id!==source.id || row.review_status==='rejected' ||
+    packet?.ok!==true || primary?.source_id!==source.id ||
+    primary.evidence_type!=='authorized_primary_article_text' ||
+    primary.capture_status!=='visible_body_captured' || primary.metadata_version!==1 ||
+    !['34-strict-corroboration-source-photo-reference','35-strict-corroboration-retained-evidence'].includes(packet.function_version))return null;
+ if((packet.limitations||[]).some(note=>/individual article as restricted|not authori[sz]ed for (?:full|research)|permission revoked|rights revoked/i.test(String(note))))return null;
+ const captured=Date.parse(primary.retrieved_at||''), published=Date.parse(primary.published_at||''), feed=Date.parse(row.source_published_at||'');
+ const paragraphs=Number(primary.paragraph_count), complete=Number(primary.captured_paragraphs);
+ const text=String(primary.text||'').trim();
+ if(!Number.isFinite(captured) || captured>now || now-captured>6*3600000 ||
+    !Number.isFinite(published) || published>now || !Number.isFinite(feed) || Math.abs(published-feed)>3*86400000 ||
+    !Number.isInteger(paragraphs) || paragraphs<1 || complete!==paragraphs ||
+    evidenceWordCount(text)<95 || text.length<500 || text.length>40000 || !String(primary.title||'').trim())return null;
+ return {title:primary.title,author:primary.author||'',published_at:primary.published_at,cleaned:text,
+   words:evidenceWordCount(text),capture_status:primary.capture_status,paragraph_count:paragraphs,captured_paragraphs:complete};
+}
