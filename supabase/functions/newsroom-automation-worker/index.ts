@@ -1281,7 +1281,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
               const outcome = await importVerifiedPhoto(db,item,lead,serviceKey,cronSecret,projectUrl,settings.publishing_mode==='automatic')
               if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
                    report.photo_discovery_import_skipped++
-            } catch (error) { failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed') }
+            } catch (error) {
+              if (isPermanentPhotoCandidateFailure(error)) {
+                // The retry cursor has advanced. A permanently unusable image must
+                // not turn a scheduled retry into a failed newsroom run.
+                report.photo_discovery_import_skipped++
+                continue
+              }
+              failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed')
+            }
           }
           if (!attached && failures.length) {
             report.photo_discovery_import_errors++
