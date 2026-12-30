@@ -1,7 +1,7 @@
 {
   "project_ref": "lmvvilcrnbjezzltgegz",
   "status": "Migration reconciliation incomplete: 131 production versions, 82 repository source files, 53 applied production versions missing from this branch, and 4 branch migrations not applied in production. Production migration replay is blocked.",
-  "migration_count": 82,
+  "migration_count": 83,
   "migrations": [
     {
       "filename": "20261126000100_private_reader_chat.sql",
@@ -330,10 +330,14 @@
     {
       "filename": "20261220193425_restore_strict_publication_and_active_research_permissions.sql",
       "sha256": "cc7b715d1bdb983f6d24b5420adf5d5de8ececf20d410c9ffd19193ec7eb4e80"
+    },
+    {
+      "filename": "20261230000100_prime_media_storage_role_guard_hardening.sql",
+      "sha256": "133ca9494fb019e0fe65381bb3e15c47891ec05bbf4b27edd5a1635fe2fa5f39"
     }
   ],
   "production_applied_migration_count": 131,
-  "repository_source_migration_count": 82,
+  "repository_source_migration_count": 83,
   "unreconciled_production_migrations": [
     {
       "version": "20261216214801",
@@ -548,7 +552,7 @@
       "name": "prime_media_article_minimum_180_words"
     }
   ],
-  "reconciliation_note": "As of 2026-12-30, live Supabase has 131 applied migration versions. The repository branch has 82 SQL migration files: 53 production-applied versions are absent from the repository and no source was found in GitHub file history; 4 repository migrations are not applied in production. Recover the 53 original SQL sources from a trusted archive or prepare a separately reviewed current-schema baseline for new environments, review the 4 unapplied migrations, then establish a verified baseline. Do not replay this directory or run an unconditional db push.",
+  "reconciliation_note": "As of 2026-12-30, live Supabase has 131 applied migration versions. The repository branch has 83 SQL migration files: 53 production-applied versions are absent from the repository and no source was found in GitHub file history; 5 repository migrations are not recorded as applied in production. Four of those five have their key tables/functions/columns present in the live schema and must be treated as schema-drift candidates, not blindly replayed. The new storage role-guard migration is prepared for review only. Recover original SQL from a trusted archive or prepare a separately reviewed current-schema baseline for new environments, compare the four existing-but-untracked migrations with live policies/grants, then establish a verified baseline. Do not replay this directory or run an unconditional db push.",
   "repository_migrations_not_applied_in_production": [
     {
       "version": "20261212000100",
@@ -565,6 +569,11 @@
     {
       "version": "20261214000400",
       "filename": "20261214000400_prime_media_editorial_revisions_visibility_official_replies.sql"
+    },
+    {
+      "version": "20261230000100",
+      "filename": "20261230000100_prime_media_storage_role_guard_hardening.sql",
+      "reason": "Prepared for review; not applied to production."
     }
   ],
   "migration_source_recovery_search": {
