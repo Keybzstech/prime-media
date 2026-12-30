@@ -19,3 +19,11 @@ test('due researched editorial continuations run before photo discovery can cons
   assert.match(lane, /hasRunBudget\(60_000\)/)
   assert.match(lane, /continue_researched_article/)
 })
+
+test('continuation dependencies are initialized before the relocated lane runs', () => {
+  const continuation = worker.indexOf('// Continue a researched draft with its own bounded retry clock.')
+  const declaration = worker.indexOf('let blogQueueAvailable = false')
+  assert.notEqual(declaration, -1)
+  assert.ok(declaration < continuation, 'blogQueueAvailable must be initialized before continuation')
+  assert.equal(worker.indexOf('let blogQueueAvailable = false', declaration + 1), -1, 'blogQueueAvailable must not be redeclared later')
+})
