@@ -5,7 +5,9 @@ import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
 const raw = readFileSync(new URL('../public-news-wire/index.ts',import.meta.url),'utf8')
 const source=stripTypeScriptTypes(raw).replace(/^import .*$/gm,'')
-const origin='https://prime-media-c8eefc.netlify.app'
+const origin='https://the-prime-media.pages.dev'
+const legacyOrigin='https://prime-media-c8eefc.netlify.app'
+const previousLegacyOrigin='https://the-prime-media.netlify.app'
 const date=()=>new Date(Date.now()-3600000).toISOString()
 const registered={id:'approved',name:'Approved publisher',source_homepage:'https://example.com/'}
 const story={source_id:'approved',title:'A current story',original_url:'https://example.com/a',source_published_at:date(),fetched_at:date()}
@@ -14,9 +16,15 @@ function handler(sources=[registered],rows=[story]) {
  new Function('Deno','createClient','cleanFeedText',source)({env:{get:k=>k.startsWith('SUPABASE_')?'configured':undefined},serve:f=>{fn=f}},()=>db,cleanFeedText)
  return fn
 }
-test('production website CORS preflight and requests work',async()=>{
+test('Cloudflare production website CORS preflight and requests work',async()=>{
  const run=handler(); const pre=await run(new Request('https://edge.example/wire',{method:'OPTIONS',headers:{Origin:origin}}));assert.equal(pre.status,204);assert.equal(pre.headers.get('access-control-allow-origin'),origin)
  const res=await run(new Request('https://edge.example/wire',{headers:{Origin:origin}}));assert.equal(res.status,200);assert.equal((await res.json()).items.length,1)
+})
+test('legacy Netlify origin remains allowed',async()=>{
+ const pre=await handler()(new Request('https://edge.example/wire',{method:'OPTIONS',headers:{Origin:legacyOrigin}}));assert.equal(pre.status,204);assert.equal(pre.headers.get('access-control-allow-origin'),legacyOrigin)
+})
+test('previous Netlify production domain remains allowed',async()=>{
+ const pre=await handler()(new Request('https://edge.example/wire',{method:'OPTIONS',headers:{Origin:previousLegacyOrigin}}));assert.equal(pre.status,204);assert.equal(pre.headers.get('access-control-allow-origin'),previousLegacyOrigin)
 })
 test('unapproved origin rejected and no CORS wildcard',async()=>{
  const res=await handler()(new Request('https://edge.example/wire',{headers:{Origin:'https://other.example'}}));assert.equal(res.status,403);assert.equal(res.headers.get('access-control-allow-origin'),null)

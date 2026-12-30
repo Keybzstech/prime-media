@@ -5,6 +5,8 @@ function corsHeadersFor(req: Request): Record<string, string> {
   const configured = [Deno.env.get('PRIME_MEDIA_ALLOWED_ORIGINS') || '', Deno.env.get('NEWSROOM_ADMIN_ORIGIN') || '', Deno.env.get('PRIME_MEDIA_FLEET_ORIGIN') || ''].join(',')
     .split(',').map(value => value.trim().replace(/\/$/, '')).filter(Boolean)
   const allowed = new Set([
+    'https://the-prime-media.pages.dev',
+    'https://the-prime-media.netlify.app',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:5199',
