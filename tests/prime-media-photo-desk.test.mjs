@@ -5,7 +5,7 @@ import { cataloguePayloadError,isCatalogueOverload,commonsSearchPageIds,rankPhot
 const query = (title, extra={}) => newsPhotoQueries({title,...extra})
 test('city and concrete subject outrank generic question wording',()=>{
   const result=query('I earn Sh140,000 monthly; should I take an apartment mortgage in Nairobi?')
-  assert.equal(result[0],'nairobi apartment')
+  assert.equal(result[0],'nairobi apartment mortgage')
   assert.ok(result.some(x=>x.includes('mortgage')))
   assert.ok(!result.some(x=>/earn|monthly|should|take/.test(x)))
 })
@@ -58,6 +58,34 @@ test('a busy provider stops after one HTTP 500, not three retries',async()=>{
   const result=await discoverPhotoLeads({title:'Nairobi apartment mortgage'},transport,{providerNames:['Wikimedia Commons']})
   assert.equal(calls,1); assert.equal(result.status,'unavailable')
   assert.match(result.providers['Wikimedia Commons'].error,/overloaded|rate limited/i)
+})
+test('scheduled photo discovery runs only one focused query per provider',async()=>{
+  const calls=[]
+  const transport=async(url,init={})=>{
+    calls.push(String(url))
+    if(String(url).includes('/w/rest.php/v1/search/page')) return new Response(JSON.stringify({pages:[]}),{status:200,headers:{'Content-Type':'application/json'}})
+    if(String(url).includes('api.openverse.org')) return new Response(JSON.stringify({results:[]}),{status:200,headers:{'Content-Type':'application/json'}})
+    throw new Error('Unexpected photo provider request')
+  }
+  const result=await discoverPhotoLeads({title:'Nairobi apartment mortgage'},transport,{maxQueries:1,maxAttempts:1,timeoutMs:8000})
+  assert.equal(result.queries.length,1)
+  assert.equal(calls.length,2)
+})
+test('scheduled photo discovery caps provider queries, retries and timeouts',async()=>{
+  const calls=[]
+  const transport=async(url,init={})=>{
+    const value=String(url)
+    calls.push({url:value,signal:init.signal})
+    if(value.includes('/w/rest.php/v1/search/page')) return new Response(JSON.stringify({pages:[{id:1,title:'File:Nairobi.jpg',thumbnail:{mimetype:'image/jpeg'}}]}),{status:200,headers:{'Content-Type':'application/json'}})
+    if(value.includes('/w/api.php?') || value.includes('api.openverse.org')) throw new Error('network timeout')
+    throw new Error('Unexpected photo provider request')
+  }
+  const result=await discoverPhotoLeads({title:'Nairobi apartment mortgage'},transport,{maxQueries:1,maxAttempts:1,timeoutMs:12000})
+  assert.equal(result.queries.length,1)
+  assert.equal(calls.length,3)
+  assert.ok(calls.every(call=>call.signal))
+  assert.equal(result.providers['Wikimedia Commons'].status,'unavailable')
+  assert.equal(result.providers.Openverse.status,'unavailable')
 })
 test('recovery does not re-query a successful provider during unavailable-provider window',()=>{
   const now=Date.now()

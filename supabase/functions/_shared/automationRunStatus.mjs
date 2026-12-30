@@ -29,6 +29,7 @@ export function calculateAutomationRunStatus(report = {}, { configFailure = fals
     'photo_discovery_deferred',
     'photo_discovery_import_errors',
     'research_held',
+    'run_budget_deferred',
     'publication_held',
     'publication_awaiting_readiness',
     'approval_mode_mismatch'

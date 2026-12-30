@@ -10,8 +10,15 @@ export function researchHost(raw) {
 export function approvedResearchPublisher(source) {
   return Boolean(source?.id && source.enabled === true && source.usage_permission === 'approved' && source.rights_status !== 'revoked')
 }
-export function canExtractResearchText(source) {
+export function canExtractResearchText(source, now = Date.now()) {
   if (!approvedResearchPublisher(source) || source.full_text_research_allowed !== true || !['approved','partial'].includes(source.rights_status)) return false
+  // An explicit, active owner/admin research-only grant permits factual research of
+  // publicly accessible pages. It grants no commercial, text or image reuse rights.
+  if (source.rights_management_mode === 'admin_command') {
+    if (source.rights_expires_at == null) return true
+    const expiry = Date.parse(String(source.rights_expires_at))
+    return Number.isFinite(expiry) && expiry > now
+  }
   const reference = String(source.rights_reference ?? '').trim()
   return Boolean(reference && (!/^[a-z][a-z0-9+.-]*:\/\//i.test(reference) || researchHost(reference)))
 }
@@ -62,4 +69,19 @@ export function assessPublisherEvidence(sources, publishers, originalSourceId, p
   }
   const words = accepted.reduce((sum, evidence) => sum + evidenceWordCount(evidence.text), 0)
   return {accepted, rejected, domains: [...domains], words, ready: accepted.length >= 2 && domains.size >= 2 && words >= 300}
+}
+
+
+
+
+
+export function isSubstantiveDuplicate(left, right, threshold = 0.82) {
+  const tokens = value => new Set((plainText(value).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []))
+  const a = tokens(left), b = tokens(right)
+  if (!a.size || !b.size) return false
+  const smaller = Math.min(a.size,b.size)
+  if (smaller < 8) return false
+  let shared = 0
+  for (const token of a) if (b.has(token)) shared++
+  return shared / smaller >= threshold
 }

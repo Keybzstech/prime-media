@@ -29,7 +29,8 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
   if(!u || (Number.isFinite(date) && Math.abs(date-eventTime)>3*86400000) || (orig && independence(u)===independence(orig)) || seen.has(u.href))continue;
   const headline=String(row.title || '').slice(0,350), found=new Set(terms(headline));
   const overlap=wanted.filter(t=>found.has(t)).length;
-  if(overlap<2 || overlap/Math.min(wanted.length,8)<0.5)continue;
+  // Metadata leads may be broader; registered-feed and evidence gates below remain strict.
+  if(overlap<2 || overlap/Math.min(wanted.length,8)<0.25)continue;
   seen.add(u.href);out.push({provider:String(row.provider || '').slice(0,40),title:headline,url:u.href,published_at:Number.isFinite(date)?new Date(date).toISOString():'',kind:'discovery_only'});
   if(out.length>=12)break;
  }
@@ -39,14 +40,16 @@ export function filterDiscoveryLeads(rows,title,original,eventTime) {
 // evidence, rather than spend credits on unrelated or restricted sites.
 export function tavilySearchHosts(sources, original, originalSourceId, existing=[]) {
  const orig=safeUrl(original); if(!orig)return [];
- const covered=new Set((existing||[]).filter(s=>s.evidence_type==='authorized_article_text').map(s=>safeUrl(s.url)).filter(Boolean).map(independence));
+ const covered=new Set((existing||[]).map(s=>safeUrl(s.url)).filter(Boolean).map(independence));
  const hosts=[];
- // Once an authorized article supplies sufficient depth, RSS-only partners can
- // provide the second corroborating publisher. They never become extraction targets.
- const hasDeepEvidence=(existing||[]).some(s=>s.evidence_type==='authorized_article_text' && evidenceWordCount(s.text)>=275);
+ // Search all enabled, approved RSS publishers as metadata leads. A later step
+ // may use only the registered publisher feed excerpt unless full-text extraction
+ // has separately documented permission. Search results themselves are never evidence.
  for(const s of sources||[]) {
   const u=safeUrl(s.source_homepage);
-  if(!u || s.id===originalSourceId || s.source_type!=='rss' || (!canExtractResearchText(s) && !(hasDeepEvidence && approvedResearchPublisher(s))) || independence(u)===independence(orig) || covered.has(independence(u)))continue;
+  if(!u || s.id===originalSourceId || s.enabled!==true || s.usage_permission!=='approved' ||
+     s.rights_status==='revoked' || s.source_type!=='rss' ||
+     independence(u)===independence(orig) || covered.has(independence(u)))continue;
   const host=u.hostname.toLowerCase().replace(/^www\./,'');
   if(!hosts.includes(host))hosts.push(host);
   if(hosts.length>=30)break;
@@ -213,4 +216,50 @@ export function info360ArticleAllowed({canonical,author,notice,license,bodyText}
  if(!is360InfoArticle(canonical)||!String(author||'').trim()||!u||u.hostname!=='creativecommons.org'||u.pathname.replace(/\/$/,'')!=='/licenses/by/4.0')return false;
  if(!/originally published under creative commons by 360info/i.test(plainText(notice)))return false;
  return !/(?:all rights reserved|non[- ]commercial(?: use| purposes)? only|CC BY-NC|CC BY-ND|originally published (?:by|in|on)|republished (?:from|with permission|under)|reprinted (?:from|with permission)|sponsored content|paid partnership)/i.test(String(bodyText||''));
+}
+
+// Only previously accepted, same-item, dated references from the strict research
+// endpoint are eligible for retention. This is not publication authorization:
+// the caller still applies the current registry, title and independence checks.
+export function retainedResearchEvidence(previous, item, now = Date.now()) {
+ const origin=safeUrl(item?.original_url), saved=safeUrl(previous?.original_url);
+ const event=Date.parse(item?.source_published_at || '');
+ if(!origin || !saved || origin.href!==saved.href || !Number.isFinite(event) ||
+    now-event>72*3600000 || event>now || previous?.ok!==true ||
+    !['34-strict-corroboration-source-photo-reference','35-strict-corroboration-retained-evidence'].includes(previous.function_version) ||
+    !Array.isArray(previous.sources))return [];
+ return rankResearchEvidence(previous.sources.slice(0,20),origin.href).filter(source=>{
+   const date=Date.parse(source.published_at || '');
+   return source.source_id!==item.source_id && Number.isFinite(date) && date<=now &&
+          Math.abs(date-event)<=3*86400000 && typeof source.title==='string';
+ }).slice(0,12);
+}
+
+
+// Reuse only the exact, recent, server-captured body of an already matched
+// publisher article. The caller must still perform the current headline/date,
+// duplication and strict independence checks. Never infer publication rights.
+export function recentPrimaryResearchPage(row, source, articleUrl, now=Date.now()) {
+ const page=safeUrl(articleUrl), queued=safeUrl(row?.original_url), home=safeUrl(source?.source_homepage);
+ const packet=row?.research_evidence, primary=packet?.primary_source, saved=safeUrl(primary?.url);
+ if(!page || !queued || !home || !saved || page.href!==queued.href || page.href!==saved.href ||
+    page.hostname.replace(/^www\./,'')!==home.hostname.replace(/^www\./,'') ||
+    !sourceResearchUrlAllowed(page.href) || requiresArticleLicense(page.href) ||
+    !canExtractResearchText(source,now) || source?.source_type!=='rss' ||
+    (source.rights_expires_at!=null && !(Date.parse(source.rights_expires_at)>now)) ||
+    row?.source_id!==source.id || row.review_status==='rejected' ||
+    packet?.ok!==true || primary?.source_id!==source.id ||
+    primary.evidence_type!=='authorized_primary_article_text' ||
+    primary.capture_status!=='visible_body_captured' || primary.metadata_version!==1 ||
+    !['34-strict-corroboration-source-photo-reference','35-strict-corroboration-retained-evidence'].includes(packet.function_version))return null;
+ if((packet.limitations||[]).some(note=>/individual article as restricted|not authori[sz]ed for (?:full|research)|permission revoked|rights revoked/i.test(String(note))))return null;
+ const captured=Date.parse(primary.retrieved_at||''), published=Date.parse(primary.published_at||''), feed=Date.parse(row.source_published_at||'');
+ const paragraphs=Number(primary.paragraph_count), complete=Number(primary.captured_paragraphs);
+ const text=String(primary.text||'').trim();
+ if(!Number.isFinite(captured) || captured>now || now-captured>6*3600000 ||
+    !Number.isFinite(published) || published>now || !Number.isFinite(feed) || Math.abs(published-feed)>3*86400000 ||
+    !Number.isInteger(paragraphs) || paragraphs<1 || complete!==paragraphs ||
+    evidenceWordCount(text)<95 || text.length<500 || text.length>40000 || !String(primary.title||'').trim())return null;
+ return {title:primary.title,author:primary.author||'',published_at:primary.published_at,cleaned:text,
+   words:evidenceWordCount(text),capture_status:primary.capture_status,paragraph_count:paragraphs,captured_paragraphs:complete};
 }

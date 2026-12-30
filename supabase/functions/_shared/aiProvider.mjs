@@ -20,6 +20,7 @@ export function classifyProviderFailure(error) {
   const status = Number(error?.status || 0)
   const code = String(error?.code || '')
   if (code === 'AI_LOCAL_JOB_PENDING') return { httpStatus: 202, errorCode: code, configurationFailure: false }
+  if (code === 'AI_OUTPUT_TRUNCATED') return { httpStatus: 422, errorCode: code, configurationFailure: false }
   if (status === 401 || status === 403 || code === 'AI_PROVIDER_AUTH') {
     return { httpStatus: 503, errorCode: 'AI_PROVIDER_AUTH', configurationFailure: true }
   }
@@ -100,7 +101,11 @@ async function requestLocalQueue({ model, sourceInput, prompt, schemaName, schem
       if (!row.result_payload || typeof row.result_payload !== 'object' || Array.isArray(row.result_payload)) throw new Error('Local Qwen returned an invalid result payload.')
       return { value: row.result_payload, provider: 'ollama', model }
     }
-    if (row.status === 'failed') throw new Error(`Local Qwen worker failed: ${row.error_message || 'No error details supplied.'}`)
+    if (row.status === 'failed') {
+      const error = new Error(`Local Qwen worker failed: ${row.error_message || 'No error details supplied.'}`)
+      if (/Ollama output reached or exceeded the requested token limit/i.test(String(row.error_message || ''))) error.code = 'AI_OUTPUT_TRUNCATED'
+      throw error
+    }
     if (deferLocal) throw pending()
   } while (Date.now() < deadline)
   throw pending()
@@ -127,6 +132,11 @@ async function requestOne({ provider, model, sourceInput, prompt, schemaName, sc
     })
     raw = await response.json().catch(() => ({}))
     if (!response.ok) throw new ProviderRequestError('ollama', response.status, `Ollama request failed (HTTP ${response.status}).`)
+    if (raw?.done_reason === 'length' || (Number(raw?.eval_count) > 0 && Number(raw.eval_count) >= maxOutputTokens)) {
+      const error = new Error('Ollama output reached or exceeded the requested token limit; result rejected')
+      error.code = 'AI_OUTPUT_TRUNCATED'
+      throw error
+    }
     const content = raw?.message?.content
     if (typeof content !== 'string' || !content.trim()) throw new Error('Ollama returned no structured editorial content.')
     return { value: parseJson(content), provider, model }
@@ -178,6 +188,7 @@ async function requestOne({ provider, model, sourceInput, prompt, schemaName, sc
 
 export async function requestStructuredJson(args) {
   const failures = []
+  const failureCodes = []
   for (const item of args.plan) {
     try {
       const result = await requestOne({ ...args, ...item })
@@ -186,12 +197,18 @@ export async function requestStructuredJson(args) {
       if (error?.code === 'AI_LOCAL_JOB_PENDING') throw error
       const message = error instanceof Error ? error.message : 'Unknown provider error'
       failures.push(`${item.provider}/${item.model}: ${message}`)
+      failureCodes.push(error?.code || '')
     }
   }
   const error = new Error(`All configured editorial AI providers failed: ${failures.join(' | ')}`)
   const statuses = failures.map(value => Number(value.match(/HTTP (\d{3})/)?.[1])).filter(Number.isFinite)
   error.providerFailures = failures
   error.providerStatuses = statuses
+  if (failureCodes.length && failureCodes.every(code => code === 'AI_OUTPUT_TRUNCATED')) {
+    error.status = 422
+    error.code = 'AI_OUTPUT_TRUNCATED'
+    throw error
+  }
   const configurationFailure = failures.some(value =>
     /API_KEY is not configured|OLLAMA_BASE_URL must be|provider\/model is not configured/i.test(value)
   )

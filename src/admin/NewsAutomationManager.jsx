@@ -14,6 +14,7 @@ import { ARTICLE_CATEGORIES } from '../lib/primeCategories.mjs'
 import { screenResearchEvidence, fingerprintResearchText } from './PrimeResearchIntegrity.mjs'
 import PrimeProductionStages from './PrimeProductionStages.jsx'
 import PrimeSavedResearchDesk from './PrimeSavedResearchDesk.jsx'
+import PublisherRightsCommandDesk from './PublisherRightsCommandDesk.jsx'
 import { QUEUE_PAGE_SIZE, QUEUE_STAGES, applyQueueStage, applyQueueSearch, coverageDesk, storyStage } from './PrimeNewsroomStages.mjs'
 import './PrimeNewsroomStages.css'
 
@@ -330,24 +331,12 @@ function sourceEditDefaults(source) {
   return {
     source_homepage: String(source?.source_homepage || ''),
     rights_notes: editableRightsNotes(source?.notes),
-    full_text_authorized: source?.full_text_research_allowed === true,
-    full_text_reuse_authorized: source?.commercial_republication_allowed === true,
-    image_reuse_authorized: source?.image_reuse_allowed === true,
-    rights_evidence_url: String(source?.rights_reference || ''),
     research_priority: source?.research_priority ?? 100
   }
 }
 
 function composeSourceNotes(edit) {
-  const lines = String(edit?.rights_notes || '').split(/\r?\n/).map(line => line.trimEnd()).filter(Boolean)
-  const evidenceUrl = String(edit?.rights_evidence_url || '').trim()
-  if (edit?.full_text_authorized || edit?.full_text_reuse_authorized || edit?.image_reuse_authorized) {
-    lines.push(`Rights evidence URL: ${evidenceUrl}`)
-  }
-  if (edit?.full_text_authorized) lines.push(FULL_TEXT_RESEARCH_MARKER)
-  if (edit?.full_text_reuse_authorized) lines.push(FULL_TEXT_REUSE_MARKER)
-  if (edit?.image_reuse_authorized) lines.push(IMAGE_REUSE_MARKER)
-  return lines.join('\n').slice(0, 12000)
+  return String(edit?.rights_notes || '').trim().slice(0, 12000)
 }
 
 function validHttpsUrl(value, label) {
@@ -563,7 +552,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     setMessage('')
     try {
       const [sourcesResult, initialSettingsResult] = await Promise.all([
-        supabase.from('newsroom_news_sources').select('id,name,feed_url,source_homepage,source_type,usage_permission,attribution_required,enabled,public_wire_enabled,notes,created_at,full_text_research_allowed,commercial_republication_allowed,image_reuse_allowed,rights_reference,rights_status,research_priority').order('created_at', { ascending: false }),
+        supabase.from('newsroom_news_sources').select('id,name,feed_url,source_homepage,source_type,usage_permission,attribution_required,enabled,public_wire_enabled,notes,created_at,full_text_research_allowed,commercial_republication_allowed,image_reuse_allowed,content_reuse_allowed,rights_management_mode,rights_license_label,rights_reference,rights_status,research_priority').order('created_at', { ascending: false }),
         supabase.from('newsroom_automation_settings').select('id,automation_enabled,approval_mode,publishing_mode,automated_publisher_name,fetch_interval_minutes,last_scheduled_fetch_at,editorial_auto_enabled,editorial_interval_minutes,last_editorial_run_at,last_editorial_run_status').eq('id', 1).single()
       ])
 
@@ -1996,7 +1985,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
       if (error) throw error
       setDraft({ name: '', feed_url: '', source_homepage: '', source_type: 'rss', notes: '' })
       await reload()
-      setMessage('Source added as unverified and disabled. Review its terms before approving usage.')
+      setMessage('Source added as unverified and disabled. Use the administrator command desk to enable feed intake and grant any separate permissions.')
     } catch (error) {
       setMessage(`Could not add source: ${error.message}`)
     } finally {
@@ -2006,44 +1995,26 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
   async function updateSource(source, changes) {
     if (saving) return
-    const next = { ...source, ...changes }
-    // Public headlines require an enabled source with documented usage approval.
-    if (!next.enabled || next.usage_permission !== 'approved' || next.source_type !== 'rss') next.public_wire_enabled = false
-    // The Part 46 database also enforces this condition.
-    if (next.enabled && next.usage_permission !== 'approved') {
-      setMessage('Approve source usage rights before enabling a source.')
+    // Direct source edits are limited to non-permission metadata. All intake and
+    // reuse permissions are changed through the audited administrator RPC.
+    const allowed = Object.keys(changes || {})
+    if (allowed.some(key => key !== 'attribution_required')) {
+      setMessage('Publisher permissions must be changed through the command desk.')
       return
     }
-    const revokeFullTextAuthorization = Object.prototype.hasOwnProperty.call(changes, 'usage_permission') && next.usage_permission !== 'approved'
-    const nextNotes = revokeFullTextAuthorization ? editableRightsNotes(source.notes) : source.notes
     setSaving(true)
     setMessage('')
     try {
-      const updatePayload = {
-        usage_permission: next.usage_permission,
-        enabled: next.enabled,
-        attribution_required: next.attribution_required,
-        public_wire_enabled: Boolean(next.public_wire_enabled),
-        updated_at: new Date().toISOString()
-      }
-      if (revokeFullTextAuthorization) Object.assign(updatePayload, {
-        notes: nextNotes, full_text_research_allowed: false,
-        commercial_republication_allowed: false, image_reuse_allowed: false
-      })
-      const { data, error } = await supabase.from('newsroom_news_sources').update(updatePayload).eq('id', source.id).select().single()
+      const { data, error } = await supabase.from('newsroom_news_sources')
+        .update({ attribution_required: Boolean(changes.attribution_required), updated_at: new Date().toISOString() })
+        .eq('id', source.id).select().single()
       if (error) throw error
       if (!data) throw new Error('Publisher update was not confirmed.')
-      const updated = data
-      setSources(previous => previous.map(item => item.id === source.id ? updated : item))
-      if (revokeFullTextAuthorization) setSourceEdits(previous => ({ ...previous, [source.id]: sourceEditDefaults(updated) }))
-      setMessage(revokeFullTextAuthorization
-        ? `Updated ${source.name}. Full-text research authorization was cleared because source usage is no longer approved.`
-        : `Updated ${source.name}.`)
+      setSources(previous => previous.map(item => item.id === source.id ? data : item))
+      setMessage(`Updated ${source.name}. Permission changes remain restricted to the audited command desk.`)
     } catch (error) {
       setMessage(`Unable to update ${source.name}: ${error.message}`)
-    } finally {
-      setSaving(false)
-    }
+    } finally { setSaving(false) }
   }
 
 
@@ -2051,45 +2022,28 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     if (saving) return
     const edit = sourceEdits[source.id] || sourceEditDefaults(source)
     let homepage = null
-    let evidenceUrl = String(edit.rights_evidence_url || '').trim()
     const priority = Number(edit.research_priority)
     try {
       if (!Number.isInteger(priority) || priority < 1 || priority > 1000) throw new Error('Research priority must be an integer between 1 and 1000.')
       homepage = validHttpsUrl(edit.source_homepage, 'Publisher homepage')
-      if (edit.full_text_authorized || edit.full_text_reuse_authorized || edit.image_reuse_authorized) {
-        if (source.usage_permission !== 'approved') throw new Error('Approve documented source usage before granting additional rights.')
-        if (!evidenceUrl) throw new Error('Add a documented rights reference before enabling additional permissions.')
-        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(evidenceUrl)) evidenceUrl = validHttpsUrl(evidenceUrl, 'Written permission / licence evidence URL')
-      }
     } catch (error) {
       setMessage(error.message)
       return
     }
-    const notes = composeSourceNotes({ ...edit, rights_evidence_url: evidenceUrl })
     setSaving(true)
     setMessage('')
     try {
       const { data, error } = await supabase.from('newsroom_news_sources').update({
         source_homepage: homepage,
-        notes,
-        full_text_research_allowed: Boolean(edit.full_text_authorized),
-        commercial_republication_allowed: Boolean(edit.full_text_reuse_authorized),
-        image_reuse_allowed: Boolean(edit.image_reuse_authorized),
-        rights_reference: evidenceUrl || null,
+        notes: composeSourceNotes(edit),
         research_priority: priority,
         updated_at: new Date().toISOString()
       }).eq('id', source.id).select().single()
       if (error) throw error
       if (!data) throw new Error('Publisher update was not confirmed.')
-      const updated = data
-      setSources(previous => previous.map(item => item.id === source.id ? updated : item))
-      setSourceEdits(previous => ({
-        ...previous,
-        [source.id]: sourceEditDefaults(updated)
-      }))
-      setMessage(edit.full_text_authorized || edit.full_text_reuse_authorized || edit.image_reuse_authorized
-        ? `Saved ${source.name}. Additional text/image permissions are recorded against the linked evidence URL; publication and republication rights remain separate.`
-        : `Saved ${source.name}. Full-text extraction remains disabled unless separately authorized.`)
+      setSources(previous => previous.map(item => item.id === source.id ? data : item))
+      setSourceEdits(previous => ({ ...previous, [source.id]: sourceEditDefaults(data) }))
+      setMessage(`Saved ${source.name}. Publisher permissions are changed only through the audited command desk.`)
     } catch (error) {
       setMessage(`Unable to save publisher details for ${source.name}: ${error.message}`)
     } finally {
@@ -2574,8 +2528,11 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
 
             return (
               <article key={item.id} style={{ padding: 16, border: '1px solid #e2e8f0', borderRadius: 10, display: 'grid', gap: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <strong>{item.title}</strong>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 260px', minWidth: 0 }}>
+                    {(photoUrl || availableImages[0]) && <img src={photoUrl || availableImages[0]} alt={photoUrl ? 'Verified newsroom image' : 'Original publisher image, research reference only'} loading="lazy" referrerPolicy="no-referrer" style={{width:96,height:64,objectFit:'cover',borderRadius:4,background:'#e2e8f0',flexShrink:0}} />}
+                    <div><strong style={{ overflowWrap: 'anywhere' }}>{item.title}</strong>{!photoUrl && availableImages[0] && <small style={{display:'block',color:'#64748b'}}>Source image reference · not licensed for publication</small>}</div>
+                  </div>
                   <span style={{ fontSize: 12, fontWeight: 700 }}>{storyStage(item)}</span>
                 </div>
                 <div className="prime-queue-badges"><span>{coverage.desk}</span>{coverage.mentions.length > 0 && <span>{coverage.mentions.join(' · ')}</span>}</div>
@@ -3229,64 +3186,29 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
                     onChange={event => setSourceEdits(previous => ({ ...previous, [source.id]: { ...edit, source_homepage: event.target.value } }))}
                     placeholder="https://publisher.example" />
                 </label>
-                <label style={{ display: 'grid', gap: 5 }}>Rights / licence notes
+                <label style={{ display: 'grid', gap: 5 }}>Publisher notes (optional)
                   <textarea style={fieldStyle} rows={2} value={edit.rights_notes} disabled={saving}
                     onChange={event => setSourceEdits(previous => ({ ...previous, [source.id]: { ...edit, rights_notes: event.target.value } }))}
-                    placeholder="Describe the documented feed / research use terms. Do not claim rights that have not been granted." />
+                    placeholder="Optional internal notes for newsroom staff." />
                 </label>
-                <label style={{ display: 'grid', gap: 5 }}>Rights reference (HTTPS licence URL or internal permission record)
-                  <input style={fieldStyle} type="text" value={edit.rights_evidence_url} disabled={saving}
-                    onChange={event => setSourceEdits(previous => ({ ...previous, [source.id]: { ...edit, rights_evidence_url: event.target.value } }))}
-                    placeholder="https://publisher.example/terms-or-permission-record" />
-                </label>
-                <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', fontSize: 13 }}>
-                  <input type="checkbox" checked={Boolean(edit.full_text_authorized)} disabled={saving}
-                    onChange={event => setSourceEdits(previous => ({ ...previous, [source.id]: { ...edit, full_text_authorized: event.target.checked } }))} />
-                  <span>I confirm that written terms or permission explicitly authorize full-article text extraction for internal editorial research. This does not authorize republication or copying the article onto The Prime Media.</span>
-                </label>
-                <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', fontSize: 13 }}>
-                  <input type="checkbox" checked={Boolean(edit.full_text_reuse_authorized)} disabled={saving}
-                    onChange={event => setSourceEdits(previous => ({ ...previous, [source.id]: { ...edit, full_text_reuse_authorized: event.target.checked } }))} />
-                  <span>I separately confirm documented commercial reuse rights for original editorial reporting. This does not authorize verbatim republication unless the licence explicitly allows it.</span>
-                </label>
-                <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', fontSize: 13 }}>
-                  <input type="checkbox" checked={Boolean(edit.image_reuse_authorized)} disabled={saving}
-                    onChange={event => setSourceEdits(previous => ({ ...previous, [source.id]: { ...edit, image_reuse_authorized: event.target.checked } }))} />
-                  <span>I separately confirm the documented licence permits reuse of images supplied by this RSS feed. Each image still requires human review and attribution.</span>
-                </label>
+                <PublisherRightsCommandDesk source={source} onComplete={reload} />
                 <label style={{ display: 'grid', gap: 5 }}>Research priority (1 = highest)
                   <input style={fieldStyle} type="number" min={1} max={1000} step={1} value={edit.research_priority} disabled={saving}
                     onChange={event => setSourceEdits(previous => ({ ...previous, [source.id]: { ...edit, research_priority: event.target.value } }))} />
                 </label>
-                <small>Saved rights status: {source.rights_status || 'not reviewed'}</small>
+                <small>Operational rights status: {source.rights_status || 'not reviewed'} · Management mode: {source.rights_management_mode || 'legacy'}</small>
                 <small style={{ color: rssResearchEligible ? '#166534' : '#92400e' }}>
                   Independent RSS matching: {rssResearchEligible ? 'eligible' : 'not eligible yet'} — approved + enabled source and matching publisher domains for the feed and homepage are required.
                 </small>
                 <small style={{ color: '#475569' }}>
-                  Full-text research: {source.full_text_research_allowed === true ? 'authorized for internal research' : 'not authorized'} · Full-text draft reuse: {source.commercial_republication_allowed === true ? 'approved by separate permission' : 'not approved'} · RSS image reuse: {source.image_reuse_allowed === true ? 'approved by separate permission' : 'not approved'}.
+                  Full-text research: {source.full_text_research_allowed === true ? 'authorized for internal research' : 'not authorized'} · Commercial reuse: {source.commercial_republication_allowed === true ? 'admin-granted' : 'not granted'} · RSS image reuse: {source.image_reuse_allowed === true ? 'admin-granted' : 'not granted'}.
                 </small>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   <button type="button" className="admin-button admin-primary" disabled={saving}
                     onClick={() => saveSourceDetails(source)}>Save publisher details</button>
                 </div>
-                <label style={{ display: 'grid', gap: 5 }}>Content usage permission
-                  <select style={fieldStyle} value={source.usage_permission} disabled={saving}
-                    onChange={event => updateSource(source, { usage_permission: event.target.value, enabled: event.target.value === 'approved' ? source.enabled : false })}>
-                    <option value="unverified">Unverified — do not ingest</option>
-                    <option value="approved">Approved — permission documented</option>
-                    <option value="denied">Denied — do not ingest</option>
-                  </select>
-                </label>
-                <label style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
-                  <input type="checkbox" checked={source.enabled} disabled={saving || source.usage_permission !== 'approved'}
-                    onChange={event => updateSource(source, { enabled: event.target.checked })} />
-                  Enabled for RSS fetching
-                </label>
-                <label style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
-                  <input type="checkbox" checked={Boolean(source.public_wire_enabled)} disabled={saving || !source.enabled || source.usage_permission !== 'approved' || source.source_type !== 'rss'}
-                    onChange={event => updateSource(source, { public_wire_enabled: event.target.checked })} />
-                  Show external headlines in the public Live News Wire
-                </label>
+                <small>Feed intake: {source.enabled && source.usage_permission === 'approved' ? 'enabled' : 'disabled'} · Permission mode: {source.rights_management_mode === 'admin_command' ? 'admin command' : 'legacy / independently reviewed'}</small>
+                <small style={{ color: '#92400e' }}>Public external headline links are disabled. Reader-facing news links must open complete Prime Media article pages.</small>
                 <label style={{ display: 'flex', gap: 9, alignItems: 'center' }}>
                   <input type="checkbox" checked={source.attribution_required} disabled={saving}
                     onChange={event => updateSource(source, { attribution_required: event.target.checked })} />
