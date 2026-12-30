@@ -969,185 +969,6 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     } // End manual single-source drafting lane.
 
-    // Only already-qualified evidence candidates can bypass a new research run.
-    // Primary-source-only candidate promotion has been retired under the strict
-    // two-independent-publisher / 300 corroboration-word publication policy.
-    let blogQueueAvailable = false
-    if (!configFailure && settings.publishing_mode === 'automatic') {
-      const {count,error:countError}=await db.from('newsroom_ingestion_queue')
-        .select('id',{count:'exact',head:true})
-        .eq('review_status','pending')
-        .eq('research_status','candidate_ready')
-        .eq('research_editorial_done',false)
-        .is('rewritten_draft',null)
-        .is('published_article_id',null)
-        .lt('research_editorial_attempts',5)
-      if (countError) report.errors.push('Qualified research queue lookup: '+countError.message)
-      else blogQueueAvailable = Number(count || 0)>0
-    }
-    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(30_000)) {
-      try {
-        await processSourceVision(db,settings.publishing_mode==='automatic')
-      } catch (error) {
-        report.errors.push(
-          'Source vision: ' +
-          (error instanceof Error ? error.message : 'request failed')
-        )
-      }
-    } else if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
-      report.run_budget_deferred++
-    }
-
-    // Bounded, multi-provider photo discovery for pending newsroom items. Search results are
-    // candidate metadata only: editors still select/import images; approval state is unchanged.
-    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(40_000)) {
-      try {
-        const now = Date.now()
-        const cutoff = new Date(now - PHOTO_NO_MATCH_RETRY_MS).toISOString()
-        const recoveryCutoff = new Date(now - PHOTO_DISCOVERY_RETRY_MS).toISOString()
-        const { data: providerStates, error: providerStateError } = await db
-          .from('newsroom_image_provider_state')
-          .select('provider,cooldown_until')
-        if (providerStateError) throw providerStateError
-        const readyProviders = availablePhotoProviders(providerStates, now)
-        // Keep the one-story cap and existing provider pacer. If all providers
-        // are paused, do not consume a queue item's retry interval.
-        const photoBase = () => db
-          .from('newsroom_ingestion_queue')
-          .select('id,title,original_url,source_name,source_excerpt,source_full_text,full_text_permission,source_images,research_evidence,photo_discovery,photo_discovery_attempted_at,rewritten_draft')
-        const eligible = () => {
-          const query = settings.publishing_mode === 'automatic'
-            ? photoBase().eq('research_status', 'candidate_ready')
-            : photoBase()
-          return query
-            .eq('review_status', 'pending')
-            .is('published_article_id', null)
-            .is('selected_media_id', null)
-            .or('photo_discovery->leads->0.is.null,photo_discovery->vision->>status.eq.ready')
-            .or('photo_discovery->vision->>status.is.null,photo_discovery->vision->>status.eq.ready,photo_discovery->vision->>status.eq.failed')
-            .order('full_text_permission', { ascending: true })
-            .order('photo_discovery_attempted_at', { ascending: true, nullsFirst: true })
-            .order('id')
-        }
-
-        const nextPhotoRow = async (preparedOnly: boolean) => {
-          const base = () => preparedOnly ? eligible().not('rewritten_draft','is',null) : eligible().eq('research_status','candidate_ready')
-          const results = await Promise.all([
-            base().or(`photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.${cutoff}`).limit(1),
-            ...readyProviders.map(provider => base()
-              .contains('photo_discovery', { status: 'unavailable', providers: { [provider]: { status: 'unavailable' } } })
-              .lt('photo_discovery_attempted_at', recoveryCutoff)
-              .limit(1))
-          ])
-          for (const result of results) if (result.error) throw result.error
-          return oldestPhotoRow(results.flatMap(result => result.data || []))
-        }
-        let next = null
-        if (readyProviders.length) {
-          next = await nextPhotoRow(true) || await nextPhotoRow(false)
-        } else {
-          report.photo_discovery_deferred++
-        }
-        const photoRows = next ? [next] : []
-        for (const photoItem of photoRows) {
-          const providerNames = photoRecoveryProviders(readyProviders, photoItem.photo_discovery, photoItem.photo_discovery_attempted_at, now)
-          if (!providerNames.length) { report.photo_discovery_deferred++; continue }
-          report.photo_discovery_attempted++
-          let result
-          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_full_text:photoItem.source_full_text || (Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.find((source:any)=>source?.evidence_type==='authorized_primary_article_text')?.text : '') || '',research_context:(Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.map((source:any)=>String(source?.text || '').slice(0,3000)).join(' ') : ''),source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init), {
-            providerNames,
-            // Scheduled work uses one focused query and one short attempt per catalogue.
-            maxQueries:1,
-            maxAttempts:1,
-            timeoutMs:8000,
-            previousProviders: photoItem.photo_discovery_attempted_at &&
-              now - Date.parse(photoItem.photo_discovery_attempted_at) < PHOTO_NO_MATCH_RETRY_MS
-              ? photoItem.photo_discovery?.providers : undefined
-          }) }
-          catch(error) {
-            result={status:'unavailable',leads:[],providers:{},error: error instanceof Error ? error.message.slice(0,200) : 'Photo provider unavailable',requires_editor_selection:true}
-          }
-          if (result.status === 'unavailable') {
-            const providerErrors = Object.values(result.providers || {})
-              .filter((provider: any) => provider?.status === 'unavailable')
-              .map((provider: any) => String(provider?.error || ''))
-            if (providerErrors.length && providerErrors.every(reason => /cooling down|cooldown|rate limit|retry after|overloaded/i.test(reason))) {
-              report.photo_discovery_deferred++
-            } else {
-              report.photo_discovery_errors++
-            }
-          }
-          const previousLeads = Array.isArray(photoItem.photo_discovery?.leads) ? photoItem.photo_discovery.leads : []
-          const newLeads = Array.isArray(result.leads) ? result.leads : []
-          const leadMap = new Map<string, any>()
-          for (const lead of [...newLeads, ...previousLeads]) {
-            const key = String(lead?.provider || '') + ':' + String(lead?.id || lead?.url || '')
-            if (key !== ':' && !leadMap.has(key)) leadMap.set(key, lead)
-          }
-          // Apply entity/topic relevance and licence ranking from the shared
-          // photo catalogue; no story-specific country or police weighting.
-          const mergedLeads = rankPhotoLeads([[...leadMap.values()]]).slice(0,12)
-          const visualSearchUsed = photoItem.photo_discovery?.vision?.status === 'ready' && Boolean(photoItem.photo_discovery?.vision?.description)
-          const mergedDiscovery = {
-            ...(photoItem.photo_discovery || {}), ...result,
-            status: mergedLeads.length ? 'leads_found' : result.status,
-            leads: mergedLeads,
-            providers: {...(photoItem.photo_discovery?.providers || {}), ...(result.providers || {})},
-            ...(visualSearchUsed ? {visual_search_attempted_at:new Date().toISOString()} : {})
-          }
-          const {error: saveError}=await db.from('newsroom_ingestion_queue')
-            .update({photo_discovery:mergedDiscovery,photo_discovery_attempted_at:new Date().toISOString()})
-            .eq('id',photoItem.id).eq('title',photoItem.title).eq('review_status','pending')
-            .is('published_article_id',null).is('selected_media_id',null)
-          if(saveError) throw saveError
-          report.photo_discovery_leads+=Array.isArray(result.leads)?result.leads.length:0
-
-          // Automatically import one independently licensed lead for a prepared draft.
-          // The importer rechecks the exact provider record, licence and image bytes.
-          if (photoItem.rewritten_draft && mergedLeads.length > 0) {
-            const {error: importMarkError} = await db.from('newsroom_ingestion_queue')
-              .update({photo_import_retry_at:new Date().toISOString()})
-              .eq('id',photoItem.id).eq('review_status','pending')
-              .is('published_article_id',null).is('selected_media_id',null)
-            if (importMarkError) throw importMarkError
-            const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
-            const cronSecret = Deno.env.get('NEWSROOM_CRON_SECRET') || ''
-            const projectUrl = Deno.env.get('SUPABASE_URL') || ''
-            if (!serviceKey || cronSecret.length < 32 || !projectUrl) {
-              report.photo_discovery_import_errors++
-              report.errors.push('Photo import: server-side image import credentials are incomplete.')
-            } else {
-              let attached = false
-              const failures: string[] = []
-              // Import one image per worker run; remaining licensed leads stay queued for a later retry.
-              for (const lead of mergedLeads.slice(0,1)) {
-                report.photo_discovery_import_attempted++
-                try {
-                  const outcome = await importVerifiedPhoto(db, photoItem, lead, serviceKey, cronSecret, projectUrl, settings.publishing_mode==='automatic')
-                  if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
-                   report.photo_discovery_import_skipped++
-                } catch (error) {
-              if (isPermanentPhotoCandidateFailure(error)) {
-                // The retry cursor has already advanced. Skip this unusable candidate
-                // without marking the entire scheduled run failed or retrying it forever.
-                report.photo_discovery_import_skipped++
-                continue
-              }
-              failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed')
-            }
-              }
-              if (!attached && failures.length) {
-                report.photo_discovery_import_errors++
-                report.errors.push('Photo import for ' + photoItem.id + ': ' + failures.join(' | ').slice(0,220))
-              }
-            }
-          }
-        }
-      } catch(error) { report.errors.push(`Photo discovery: ${error instanceof Error ? error.message : 'request failed'}`) }
-    } else if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
-      report.run_budget_deferred++
-    }
-
     // Continue a researched draft with its own bounded retry clock.
     if (!configFailure && hasRunBudget(60_000)) {
       try {
@@ -1493,6 +1314,185 @@ Deno.serve(async (request: Request): Promise<Response> => {
         report.errors.push(`Research continuation: ${error instanceof Error ? error.message : 'Research request failed'}`)
       }
     } else if (!configFailure) {
+      report.run_budget_deferred++
+    }
+
+    // Only already-qualified evidence candidates can bypass a new research run.
+    // Primary-source-only candidate promotion has been retired under the strict
+    // two-independent-publisher / 300 corroboration-word publication policy.
+    let blogQueueAvailable = false
+    if (!configFailure && settings.publishing_mode === 'automatic') {
+      const {count,error:countError}=await db.from('newsroom_ingestion_queue')
+        .select('id',{count:'exact',head:true})
+        .eq('review_status','pending')
+        .eq('research_status','candidate_ready')
+        .eq('research_editorial_done',false)
+        .is('rewritten_draft',null)
+        .is('published_article_id',null)
+        .lt('research_editorial_attempts',5)
+      if (countError) report.errors.push('Qualified research queue lookup: '+countError.message)
+      else blogQueueAvailable = Number(count || 0)>0
+    }
+    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(30_000)) {
+      try {
+        await processSourceVision(db,settings.publishing_mode==='automatic')
+      } catch (error) {
+        report.errors.push(
+          'Source vision: ' +
+          (error instanceof Error ? error.message : 'request failed')
+        )
+      }
+    } else if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+      report.run_budget_deferred++
+    }
+
+    // Bounded, multi-provider photo discovery for pending newsroom items. Search results are
+    // candidate metadata only: editors still select/import images; approval state is unchanged.
+    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(40_000)) {
+      try {
+        const now = Date.now()
+        const cutoff = new Date(now - PHOTO_NO_MATCH_RETRY_MS).toISOString()
+        const recoveryCutoff = new Date(now - PHOTO_DISCOVERY_RETRY_MS).toISOString()
+        const { data: providerStates, error: providerStateError } = await db
+          .from('newsroom_image_provider_state')
+          .select('provider,cooldown_until')
+        if (providerStateError) throw providerStateError
+        const readyProviders = availablePhotoProviders(providerStates, now)
+        // Keep the one-story cap and existing provider pacer. If all providers
+        // are paused, do not consume a queue item's retry interval.
+        const photoBase = () => db
+          .from('newsroom_ingestion_queue')
+          .select('id,title,original_url,source_name,source_excerpt,source_full_text,full_text_permission,source_images,research_evidence,photo_discovery,photo_discovery_attempted_at,rewritten_draft')
+        const eligible = () => {
+          const query = settings.publishing_mode === 'automatic'
+            ? photoBase().eq('research_status', 'candidate_ready')
+            : photoBase()
+          return query
+            .eq('review_status', 'pending')
+            .is('published_article_id', null)
+            .is('selected_media_id', null)
+            .or('photo_discovery->leads->0.is.null,photo_discovery->vision->>status.eq.ready')
+            .or('photo_discovery->vision->>status.is.null,photo_discovery->vision->>status.eq.ready,photo_discovery->vision->>status.eq.failed')
+            .order('full_text_permission', { ascending: true })
+            .order('photo_discovery_attempted_at', { ascending: true, nullsFirst: true })
+            .order('id')
+        }
+
+        const nextPhotoRow = async (preparedOnly: boolean) => {
+          const base = () => preparedOnly ? eligible().not('rewritten_draft','is',null) : eligible().eq('research_status','candidate_ready')
+          const results = await Promise.all([
+            base().or(`photo_discovery_attempted_at.is.null,photo_discovery_attempted_at.lt.${cutoff}`).limit(1),
+            ...readyProviders.map(provider => base()
+              .contains('photo_discovery', { status: 'unavailable', providers: { [provider]: { status: 'unavailable' } } })
+              .lt('photo_discovery_attempted_at', recoveryCutoff)
+              .limit(1))
+          ])
+          for (const result of results) if (result.error) throw result.error
+          return oldestPhotoRow(results.flatMap(result => result.data || []))
+        }
+        let next = null
+        if (readyProviders.length) {
+          next = await nextPhotoRow(true) || await nextPhotoRow(false)
+        } else {
+          report.photo_discovery_deferred++
+        }
+        const photoRows = next ? [next] : []
+        for (const photoItem of photoRows) {
+          const providerNames = photoRecoveryProviders(readyProviders, photoItem.photo_discovery, photoItem.photo_discovery_attempted_at, now)
+          if (!providerNames.length) { report.photo_discovery_deferred++; continue }
+          report.photo_discovery_attempted++
+          let result
+          try { result=await discoverPhotoLeads({title:photoItem.title,originalUrl:photoItem.original_url,sourceName:photoItem.source_name,sourceExcerpt:photoItem.source_excerpt,source_full_text:photoItem.source_full_text || (Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.find((source:any)=>source?.evidence_type==='authorized_primary_article_text')?.text : '') || '',research_context:(Array.isArray(photoItem.research_evidence?.sources) ? photoItem.research_evidence.sources.map((source:any)=>String(source?.text || '').slice(0,3000)).join(' ') : ''),source_images:photoItem.source_images,vision_description:photoItem.photo_discovery?.vision?.description || ''},(input,init)=>persistentPhotoFetch(db,input,init), {
+            providerNames,
+            // Scheduled work uses one focused query and one short attempt per catalogue.
+            maxQueries:1,
+            maxAttempts:1,
+            timeoutMs:8000,
+            previousProviders: photoItem.photo_discovery_attempted_at &&
+              now - Date.parse(photoItem.photo_discovery_attempted_at) < PHOTO_NO_MATCH_RETRY_MS
+              ? photoItem.photo_discovery?.providers : undefined
+          }) }
+          catch(error) {
+            result={status:'unavailable',leads:[],providers:{},error: error instanceof Error ? error.message.slice(0,200) : 'Photo provider unavailable',requires_editor_selection:true}
+          }
+          if (result.status === 'unavailable') {
+            const providerErrors = Object.values(result.providers || {})
+              .filter((provider: any) => provider?.status === 'unavailable')
+              .map((provider: any) => String(provider?.error || ''))
+            if (providerErrors.length && providerErrors.every(reason => /cooling down|cooldown|rate limit|retry after|overloaded/i.test(reason))) {
+              report.photo_discovery_deferred++
+            } else {
+              report.photo_discovery_errors++
+            }
+          }
+          const previousLeads = Array.isArray(photoItem.photo_discovery?.leads) ? photoItem.photo_discovery.leads : []
+          const newLeads = Array.isArray(result.leads) ? result.leads : []
+          const leadMap = new Map<string, any>()
+          for (const lead of [...newLeads, ...previousLeads]) {
+            const key = String(lead?.provider || '') + ':' + String(lead?.id || lead?.url || '')
+            if (key !== ':' && !leadMap.has(key)) leadMap.set(key, lead)
+          }
+          // Apply entity/topic relevance and licence ranking from the shared
+          // photo catalogue; no story-specific country or police weighting.
+          const mergedLeads = rankPhotoLeads([[...leadMap.values()]]).slice(0,12)
+          const visualSearchUsed = photoItem.photo_discovery?.vision?.status === 'ready' && Boolean(photoItem.photo_discovery?.vision?.description)
+          const mergedDiscovery = {
+            ...(photoItem.photo_discovery || {}), ...result,
+            status: mergedLeads.length ? 'leads_found' : result.status,
+            leads: mergedLeads,
+            providers: {...(photoItem.photo_discovery?.providers || {}), ...(result.providers || {})},
+            ...(visualSearchUsed ? {visual_search_attempted_at:new Date().toISOString()} : {})
+          }
+          const {error: saveError}=await db.from('newsroom_ingestion_queue')
+            .update({photo_discovery:mergedDiscovery,photo_discovery_attempted_at:new Date().toISOString()})
+            .eq('id',photoItem.id).eq('title',photoItem.title).eq('review_status','pending')
+            .is('published_article_id',null).is('selected_media_id',null)
+          if(saveError) throw saveError
+          report.photo_discovery_leads+=Array.isArray(result.leads)?result.leads.length:0
+
+          // Automatically import one independently licensed lead for a prepared draft.
+          // The importer rechecks the exact provider record, licence and image bytes.
+          if (photoItem.rewritten_draft && mergedLeads.length > 0) {
+            const {error: importMarkError} = await db.from('newsroom_ingestion_queue')
+              .update({photo_import_retry_at:new Date().toISOString()})
+              .eq('id',photoItem.id).eq('review_status','pending')
+              .is('published_article_id',null).is('selected_media_id',null)
+            if (importMarkError) throw importMarkError
+            const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
+            const cronSecret = Deno.env.get('NEWSROOM_CRON_SECRET') || ''
+            const projectUrl = Deno.env.get('SUPABASE_URL') || ''
+            if (!serviceKey || cronSecret.length < 32 || !projectUrl) {
+              report.photo_discovery_import_errors++
+              report.errors.push('Photo import: server-side image import credentials are incomplete.')
+            } else {
+              let attached = false
+              const failures: string[] = []
+              // Import one image per worker run; remaining licensed leads stay queued for a later retry.
+              for (const lead of mergedLeads.slice(0,1)) {
+                report.photo_discovery_import_attempted++
+                try {
+                  const outcome = await importVerifiedPhoto(db, photoItem, lead, serviceKey, cronSecret, projectUrl, settings.publishing_mode==='automatic')
+                  if (outcome === 'imported' || outcome === 'duplicate') { report.photo_discovery_imported++; attached = true; break }
+                   report.photo_discovery_import_skipped++
+                } catch (error) {
+              if (isPermanentPhotoCandidateFailure(error)) {
+                // The retry cursor has already advanced. Skip this unusable candidate
+                // without marking the entire scheduled run failed or retrying it forever.
+                report.photo_discovery_import_skipped++
+                continue
+              }
+              failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed')
+            }
+              }
+              if (!attached && failures.length) {
+                report.photo_discovery_import_errors++
+                report.errors.push('Photo import for ' + photoItem.id + ': ' + failures.join(' | ').slice(0,220))
+              }
+            }
+          }
+        }
+      } catch(error) { report.errors.push(`Photo discovery: ${error instanceof Error ? error.message : 'request failed'}`) }
+    } else if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
       report.run_budget_deferred++
     }
 
