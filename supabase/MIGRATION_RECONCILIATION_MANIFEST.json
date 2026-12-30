@@ -552,7 +552,7 @@
       "name": "prime_media_article_minimum_180_words"
     }
   ],
-  "reconciliation_note": "As of 2026-12-30, live Supabase has 131 applied migration versions. The repository branch has 83 SQL migration files: 53 production-applied versions are absent from the repository and no source was found in GitHub file history; 5 repository migrations are not recorded as applied in production. Four of those five have their key tables/functions/columns present in the live schema and must be treated as schema-drift candidates, not blindly replayed. The new storage role-guard migration is prepared for review only. Recover original SQL from a trusted archive or prepare a separately reviewed current-schema baseline for new environments, compare the four existing-but-untracked migrations with live policies/grants, then establish a verified baseline. Do not replay this directory or run an unconditional db push.",
+  "reconciliation_note": "As of 2026-12-30, live Supabase has 131 applied migration versions. The repository branch has 83 SQL migration files: 53 production-applied versions are absent from the repository and no source was found in GitHub file history; 5 repository migrations are not recorded as applied in production. Four of those five have their core objects present in live schema, but current policy names/definitions have evolved, so they are schema-drift candidates and must not be blindly replayed. The fifth is a new storage role-guard migration prepared for review only. Recover original SQL from a trusted archive or prepare a separately reviewed current-schema baseline for new environments, compare exact policies/grants, then establish a verified baseline. Do not replay this directory or run an unconditional db push.",
   "repository_migrations_not_applied_in_production": [
     {
       "version": "20261212000100",
@@ -582,5 +582,60 @@
     "recoverable_from_repository_history": 0,
     "status": "No SQL source found for any of the 53 production-applied versions in the current repository branch or GitHub file history.",
     "next_action": "Recover the original SQL from a trusted backup/source archive or create a separately reviewed current-schema baseline for fresh environments. Do not add no-op placeholder migrations, rewrite migration history, or replay migrations against production."
-  }
+  },
+  "unapplied_migration_schema_audit": [
+    {
+      "version": "20261212000100",
+      "filename": "20261212000100_prime_media_image_management_authorization.sql",
+      "migration_history_recorded": false,
+      "live_objects_present": [
+        "public.newsroom_verified_media",
+        "public.prime_media_can_manage_images()"
+      ],
+      "live_policy_observation": "Live table uses prime_anon_select and prime_authenticated_* policies rather than the migration's prime_media_authorized_* table policy names; storage has both prime_media_authorized_storage_* and broader prime_active_media_* policies. Do not replay; current storage role guard is separately prepared."
+    },
+    {
+      "version": "20261214000100",
+      "filename": "20261214000100_prime_media_historical_published_image_recovery.sql",
+      "migration_history_recorded": false,
+      "live_objects_present": [
+        "public.newsroom_article_media_links",
+        "public.prime_media_attach_historical_article_image(uuid,uuid)",
+        "public.v_newsroom_public_article_featured_media",
+        "public.v_newsroom_articles_missing_featured_image"
+      ],
+      "live_policy_observation": "Public active-media read and authenticated image-manager read policies are present; grants exist. Do not replay without comparing exact definitions."
+    },
+    {
+      "version": "20261214000200",
+      "filename": "20261214000200_prime_media_historical_image_recovery_bulk.sql",
+      "migration_history_recorded": false,
+      "live_objects_present": [
+        "public.newsroom_historical_image_candidates",
+        "public.newsroom_historical_image_recovery_runs",
+        "public.prime_media_can_manage_images()",
+        "public.prime_media_attach_historical_article_image(uuid,uuid)"
+      ],
+      "live_policy_observation": "RLS is enabled; authenticated candidate/run policies and image-manager function grants are present. Verified-media metadata columns are nullable as this migration expects. Do not replay without comparing exact definitions."
+    },
+    {
+      "version": "20261214000400",
+      "filename": "20261214000400_prime_media_editorial_revisions_visibility_official_replies.sql",
+      "migration_history_recorded": false,
+      "live_objects_present": [
+        "public.newsroom_article_visibility_audit",
+        "public.newsroom_article_content_revisions",
+        "public.newsroom_official_comment_replies",
+        "public.prime_media_set_article_visibility(uuid,boolean,text)",
+        "public.prime_media_create_article_revision(uuid)",
+        "public.prime_media_save_article_revision(uuid,jsonb)",
+        "public.prime_media_submit_article_revision(uuid)",
+        "public.prime_media_list_article_revisions(text)",
+        "public.prime_media_review_article_revision(uuid,text,text)",
+        "public.prime_media_reply_to_reader_comment(text,text)",
+        "public.prime_media_public_comment_replies(text)"
+      ],
+      "live_policy_observation": "RLS is enabled on the private editorial tables with no direct anon/authenticated table grants; security-definer RPCs exist with authenticated-only grants except the intended published-comment-replies read RPC. The current articles anon policy is prime_anon_select, not the historical visibility policy. Do not replay without comparing exact definitions."
+    }
+  ]
 }
