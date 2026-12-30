@@ -679,6 +679,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
   if (!url || !serviceKey) return json(503, { error: 'Supabase service configuration is incomplete.' })
 
   const db = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } })
+  // Keep scheduled work below the observed hosted-worker wall-clock cutoff.
+  // Reserve time for writing the run log and releasing the editorial lease.
+  const runStartedAt = Date.now()
+  const runBudgetMs = 70_000
+  const hasRunBudget = (minimumRemainingMs: number) => Date.now() - runStartedAt + minimumRemainingMs <= runBudgetMs
   let claimed = false
   let runStatus: 'success' | 'partial' | 'failed' | 'skipped' = 'failed'
   const report = {
@@ -692,6 +697,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     photo_discovery_import_skipped: 0,
     photo_discovery_no_direct_lead: 0,
     research_attempted: 0,
+    run_budget_deferred: 0,
     research_continuation_selected: 0,
     research_shortlisted: 0,
     research_preview_rows: 0,
@@ -846,6 +852,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     }
 
     for (const item of pending) {
+      if (!hasRunBudget(60_000)) { report.run_budget_deferred++; break }
       if (report.drafted >= maxDraftsPerRun || report.attempted >= maxRequestsPerRun) break
       report.scanned++
       const action = chooseAutomatedDraftAction(settings.publishing_mode, item)
@@ -978,8 +985,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       if (countError) report.errors.push('Qualified research queue lookup: '+countError.message)
       else blogQueueAvailable = Number(count || 0)>0
     }
-    if (!configFailure &&
-        Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(30_000)) {
       try {
         await processSourceVision(db,settings.publishing_mode==='automatic')
       } catch (error) {
@@ -988,11 +994,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
           (error instanceof Error ? error.message : 'request failed')
         )
       }
+    } else if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+      report.run_budget_deferred++
     }
 
     // Bounded, multi-provider photo discovery for pending newsroom items. Search results are
     // candidate metadata only: editors still select/import images; approval state is unchanged.
-    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(40_000)) {
       try {
         const now = Date.now()
         const cutoff = new Date(now - PHOTO_NO_MATCH_RETRY_MS).toISOString()
@@ -1136,10 +1144,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
           }
         }
       } catch(error) { report.errors.push(`Photo discovery: ${error instanceof Error ? error.message : 'request failed'}`) }
+    } else if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+      report.run_budget_deferred++
     }
 
     // Continue a researched draft with its own bounded retry clock.
-    if (!configFailure) {
+    if (!configFailure && hasRunBudget(60_000)) {
       try {
         const continuationBase = () => db.from('newsroom_ingestion_queue')
           .select('id,research_editorial_attempts').eq('review_status','pending').eq('research_status','candidate_ready')
@@ -1186,6 +1196,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
           else report.errors.push(`Research editorial continuation HTTP ${res.status}`)
         }
       } catch(error) { report.errors.push(`Research editorial continuation: ${error instanceof Error ? error.message : 'request failed'}`) }
+    } else if (!configFailure) {
+      report.run_budget_deferred++
     }
 
     if (!configFailure && settings.publishing_mode === 'automatic' && report.publication_scheduled === 0 && report.article_drafts_saved > 0) {
@@ -1202,7 +1214,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Import discovered leads on a research-qualified automatic candidate even while
     // local drafting is pending; manual-mode imports still wait for a draft.
     // This path is independent of discovery so a temporary provider/optimizer outage does not strand a draft.
-    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+    if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(30_000)) {
       const retryCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString()
       const retryBase = db.from('newsroom_ingestion_queue').select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,photo_import_retry_at,rewritten_draft')
       const retryRows = await (settings.publishing_mode==='automatic' ? retryBase.eq('research_status','candidate_ready').gte('source_published_at',new Date(Date.now()-72*60*60000).toISOString()).lte('source_published_at',new Date().toISOString()).contains('photo_discovery', {leads:[{match_type:'direct',usable:true}]}) : retryBase.not('rewritten_draft','is',null)).eq('review_status','pending')
@@ -1277,6 +1289,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
           }
         }
       }
+    } else if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false') {
+      report.run_budget_deferred++
     }
 
     if (!configFailure && settings.publishing_mode === 'automatic' && report.photo_discovery_imported > 0 && report.publication_scheduled === 0) {
@@ -1293,7 +1307,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Never interpret research candidates as independently verified facts.
     // Never block new free research on a candidate waiting for the local editor/photo desk.
     // When automatic work is already available, keep one free-only lane and suppress paid search.
-    if (!configFailure) {
+    if (!configFailure && hasRunBudget(45_000)) {
       try {
         const { data: researchSources, error: researchSourcesError } = await db
           .from('newsroom_news_sources')
@@ -1470,6 +1484,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
       } catch (error) {
         report.errors.push(`Research continuation: ${error instanceof Error ? error.message : 'Research request failed'}`)
       }
+    } else if (!configFailure) {
+      report.run_budget_deferred++
     }
 
     // In automatic mode, prepare one private source-only editor preview only
@@ -1477,7 +1493,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Unlike manual drafts, these previews leave rewritten_draft unset.
     if (!configFailure && settings.publishing_mode === 'automatic' && !blogQueueAvailable &&
         report.research_ready === 0 && report.local_jobs_pending === 0 &&
-        Deno.env.get('PRIME_MEDIA_LOCAL_QUEUE_ENABLED') === 'true') {
+        Deno.env.get('PRIME_MEDIA_LOCAL_QUEUE_ENABLED') === 'true' && hasRunBudget(30_000)) {
       try {
         const verification = await processManualVerificationDrafts(db, settings)
         report.manual_verification_submitted = verification.submitted
@@ -1487,8 +1503,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
         report.local_jobs_pending += verification.pending
         for (const error of verification.errors) report.errors.push('Private editor preview: ' + error)
       } catch(error) { report.errors.push('Private editor preview: '+(error instanceof Error ? error.message : String(error))) }
+    } else if (!configFailure && settings.publishing_mode === 'automatic' && !blogQueueAvailable && report.research_ready === 0 && report.local_jobs_pending === 0 && Deno.env.get('PRIME_MEDIA_LOCAL_QUEUE_ENABLED') === 'true') {
+      report.run_budget_deferred++
     }
 
+    if (report.run_budget_deferred > 0) report.errors.push(`Run time budget reached; ${report.run_budget_deferred} lower-priority stage(s) deferred to the next scheduled run.`)
     runStatus = calculateAutomationRunStatus(report, { configFailure })
     const { error: logError } = await db.from('newsroom_automation_run_log').insert({
       run_type: 'editorial_preparation',
@@ -1509,6 +1528,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         photo_discovery_import_skipped: report.photo_discovery_import_skipped,
         photo_discovery_no_direct_lead: report.photo_discovery_no_direct_lead,
         research_attempted: report.research_attempted,
+        run_budget_deferred: report.run_budget_deferred,
         research_continuation_selected: report.research_continuation_selected,
         research_shortlisted: report.research_shortlisted,
         research_preview_rows: report.research_preview_rows,
@@ -1576,7 +1596,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         drafted: report.drafted,
         held: report.held,
         error_count: report.errors.length,
-        details: { manual_verification_saved: report.manual_verification_saved, manual_verification_submitted: report.manual_verification_submitted, manual_verification_pending: report.manual_verification_pending, manual_verification_screened_out: report.manual_verification_screened_out, scanned: report.scanned, briefings_saved: report.briefings_saved, article_drafts_saved: report.article_drafts_saved, retried: report.retried, local_jobs_pending: report.local_jobs_pending, approval_mode: report.approval_mode, approval_mode_mismatch: report.approval_mode_mismatch, system_authorization_pending: report.system_authorization_pending, publication_scheduled: report.publication_scheduled, publication_held: report.publication_held, publication_awaiting_readiness: report.publication_awaiting_readiness, publication_handoff_skipped: report.publication_handoff_skipped, editorial_work_created: report.editorial_work_created, fallback_used_count: report.fallback_used_count, providers_used: report.providers_used, errors: report.errors.slice(0, 20), scan_limit: scanLimit, max_drafts_per_run: maxDraftsPerRun, config_failure: configFailure }
+        details: { run_budget_deferred: report.run_budget_deferred, manual_verification_saved: report.manual_verification_saved, manual_verification_submitted: report.manual_verification_submitted, manual_verification_pending: report.manual_verification_pending, manual_verification_screened_out: report.manual_verification_screened_out, scanned: report.scanned, briefings_saved: report.briefings_saved, article_drafts_saved: report.article_drafts_saved, retried: report.retried, local_jobs_pending: report.local_jobs_pending, approval_mode: report.approval_mode, approval_mode_mismatch: report.approval_mode_mismatch, system_authorization_pending: report.system_authorization_pending, publication_scheduled: report.publication_scheduled, publication_held: report.publication_held, publication_awaiting_readiness: report.publication_awaiting_readiness, publication_handoff_skipped: report.publication_handoff_skipped, editorial_work_created: report.editorial_work_created, fallback_used_count: report.fallback_used_count, providers_used: report.providers_used, errors: report.errors.slice(0, 20), scan_limit: scanLimit, max_drafts_per_run: maxDraftsPerRun, config_failure: configFailure }
       })).catch(() => null)
       await Promise.resolve(db.rpc('newsroom_finish_scheduled_editorial_run', { p_status: failureStatus })).catch(() => null)
     }
