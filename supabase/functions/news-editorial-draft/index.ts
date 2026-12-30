@@ -497,6 +497,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
       // validated by the independent-publisher database gate. Never promote
       // the extractive brief to publication or use it as article body.
       const evidenceBrief = buildAttributedEvidenceBrief(sources)
+      const sourceOverlapTexts = allEvidenceSources.length ? allEvidenceSources : sources
       if (evidenceBrief.length < 2 || evidenceBrief.reduce((n,s)=>n+articleWords(s.text),0)<300) return reply(origin,422,{error:'Research evidence is too sparse for a complete article; refresh research.'})
       // Small local-model jobs match the observed 108-word successful prose
       // response, without asking Qwen to validate its own writing. Use two
@@ -527,7 +528,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         // Mirror the database's 16-word source-overlap rule before attempting
         // the atomic save. If the local model paraphrased too closely, request
         // one bounded originality rewrite rather than weakening the DB gate.
-        if (findLongVerbatimRun(candidateBody, evidenceBrief, 16)) {
+        if (findLongVerbatimRun(candidateBody, sourceOverlapTexts, 16)) {
           const rewriteSchemaName = 'prime_media_researched_article_v18_originality_' +
             (allowMore ? 'two_section' : 'full_article') + '_attempt_' + attempt
           const rewriteSchema = {
@@ -539,7 +540,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             },
             required:['headline','content','verification_checks']
           }
-          const rewriteInput = {...articleInput, draft_to_rewrite:candidateBody}
+          const rewriteInput = {...articleInput, draft_to_rewrite:candidateBody, source_overlap_texts:sourceOverlapTexts.map((source:any)=>({publisher:clean(source.publisher,160),title:clean(source.title,350),text:clean(source.text,12000)}))}
           const rewritePrompt = [
             'Rewrite draft_to_rewrite from scratch as a complete, neutral, original news article of 180–260 words in 3–5 paragraphs.',
             'Use only facts explicitly supported by the supplied evidence. Preserve exact attribution, uncertainty and supported figures. Do not add context, quotations or facts.',
