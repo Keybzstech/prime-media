@@ -2,7 +2,9 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 function allowedOrigins(): string[] {
-  const local = ['https://the-prime-media.netlify.app', 'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
+  const local = [
+    'https://the-prime-media.pages.dev',
+    'https://98b5f7b5.the-prime-media.pages.dev','https://the-prime-media.netlify.app', 'https://prime-media-c8eefc.netlify.app', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5199', 'http://127.0.0.1:5199']
   const configured = (Deno.env.get('NEWSROOM_ADMIN_ORIGIN') || '').split(',').map(value => value.trim().replace(/\/$/, '')).filter(Boolean)
   return [...new Set([...local, ...configured])]
 }
@@ -84,7 +86,7 @@ function safeHttps(raw: unknown) {
   }
 }
 
-function sourceImageUrl(entry: unknown) {
+function recordedSourceImageUrl(entry: unknown) {
   if (typeof entry === 'string') return safeHttps(entry)
   if (!entry || typeof entry !== 'object') return ''
   const value = entry as Record<string, unknown>
@@ -222,7 +224,7 @@ async function fetchImageWithValidatedRedirects(initialUrl: string) {
 
     const response = await fetch(currentUrl, {
       method: 'GET',
-      headers: { Accept: 'image/jpeg,image/png,image/webp' },
+      headers: { Accept: '*/*', 'User-Agent': 'Mozilla/5.0 (compatible; PrimeMediaNewsroom/1.0)' },
       redirect: 'manual',
       signal: AbortSignal.timeout(20000)
     })
@@ -379,7 +381,7 @@ Deno.serve(async (request) => {
       }
       const { data: item, error: queueError } = await db
         .from('newsroom_ingestion_queue')
-        .select('id,source_images,image_permission,original_url,review_status')
+        .select('id,source_id,source_images,image_permission,original_url,review_status,published_article_id')
         .eq('id', queueId)
         .maybeSingle()
       if (queueError) return reply(origin, 500, { error: 'Could not verify the newsroom image record.' })
@@ -391,12 +393,30 @@ Deno.serve(async (request) => {
         return reply(origin, 409, { error: 'The newsroom item is no longer available for image import.' })
       }
       const sourceImages = Array.isArray(item.source_images) ? item.source_images : []
-      if (!sourceImages.some((entry: unknown) => sourceImageUrl(entry) === imageUrl)) {
+      if (!sourceImages.some((entry: unknown) => recordedSourceImageUrl(entry) === imageUrl)) {
         return reply(origin, 403, { error: 'The image URL is not one of the photographs fetched for this newsroom item.' })
       }
       const articleUrl = safeHttps(item.original_url)
       if (!articleUrl) {
         return reply(origin, 403, { error: 'The linked article URL is invalid.' })
+      }
+      // Recheck the current publisher grant; old item-level approval is not
+      // sufficient after a grant expires, is revoked, or the source is changed.
+      const { data: publisher, error: publisherError } = await db
+        .from('newsroom_news_sources')
+        .select('id,enabled,usage_permission,rights_status,rights_reference,rights_expires_at,source_homepage,image_reuse_allowed')
+        .eq('id', item.source_id)
+        .maybeSingle()
+      if (publisherError) return reply(origin, 500, { error: 'Could not verify current publisher image rights.' })
+      const homepage = safeHttps(publisher?.source_homepage)
+      const host = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, '')
+      const activeExpiry = publisher?.rights_expires_at == null ||
+        (Number.isFinite(Date.parse(publisher.rights_expires_at)) && Date.parse(publisher.rights_expires_at) > Date.now())
+      if (!publisher || item.published_article_id || publisher.enabled !== true ||
+          publisher.usage_permission !== 'approved' || !['approved', 'partial'].includes(publisher.rights_status) ||
+          publisher.image_reuse_allowed !== true || !String(publisher.rights_reference || '').trim() ||
+          !activeExpiry || !homepage || host(homepage) !== host(articleUrl)) {
+        return reply(origin, 403, { error: 'Current publisher image reuse rights are not confirmed. Select a licensed replacement instead.' })
       }
     } else {
       const imageHost = new URL(imageUrl).hostname.toLowerCase()
