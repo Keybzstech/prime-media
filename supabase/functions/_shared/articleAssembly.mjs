@@ -92,3 +92,31 @@ export function buildAttributedEvidenceBrief(sources, maxWords=620) {
   }
   return rows.map(({words,...source},i)=>({...source,text:words.slice(0,allocations[i]).join(' ')}))
 }
+
+
+// Mirror the database originality gate: no run of 16 consecutive words from
+// any captured publisher text may appear in the generated article body.
+function originalityTokens(value) {
+  return String(value ?? '').toLowerCase()
+    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
+    .trim().split(/\\s+/u).filter(Boolean)
+}
+
+export function findLongVerbatimRun(body, sources, minWords = 16) {
+  const width = Math.max(1, Math.min(64, Math.trunc(Number(minWords) || 16)))
+  const sourceSets = (Array.isArray(sources) ? sources : []).map(source => {
+    const tokens = originalityTokens(typeof source === 'string' ? source : source?.text)
+    const grams = new Set()
+    for (let i = 0; i + width <= tokens.length; i++) {
+      grams.add(tokens.slice(i, i + width).join(' '))
+    }
+    return grams
+  })
+  const tokens = originalityTokens(body)
+  for (let i = 0; i + width <= tokens.length; i++) {
+    const phrase = tokens.slice(i, i + width).join(' ')
+    const sourceIndex = sourceSets.findIndex(grams => grams.has(phrase))
+    if (sourceIndex >= 0) return { source_index: sourceIndex, phrase, word_count: width }
+  }
+  return null
+}
