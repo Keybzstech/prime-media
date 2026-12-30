@@ -98,8 +98,8 @@ export function buildAttributedEvidenceBrief(sources, maxWords=620) {
 // any captured publisher text may appear in the generated article body.
 function originalityTokens(value) {
   return String(value ?? '').toLowerCase()
-    .replace(/[^\\p{L}\\p{N}]+/gu, ' ')
-    .trim().split(/\\s+/u).filter(Boolean)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim().split(/\s+/u).filter(Boolean)
 }
 
 export function findLongVerbatimRun(body, sources, minWords = 16) {
