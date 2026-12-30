@@ -1,4 +1,4 @@
-import { newsPhotoQueries } from './photoQueryPlan.mjs'
+import { groundedPersonNames, newsPhotoQueries } from './photoQueryPlan.mjs'
 export const MIN_RELEVANCE_SCORE = 2
 
 const stop = new Set(`the a an of in on to for and or as at by from with is are was were after before over new latest news says said has have had who what when where why how its their his her this that these those about into amid during against from report reports according alleged accused former official officials president governor minister say live update updates today yesterday announced announces hopes calls bid appeal visit visits visiting workers state go-slow looks set survive risks mount but however expected remain position company's company companies following moving align following will would could should been being it its they them their he she we our you your`.toLowerCase().split(/\s+/))
@@ -405,7 +405,7 @@ export function scorePhotoRelevance(article, candidateTitle, candidateDescriptio
   const title = typeof article === 'string' ? article : String(article?.title || '')
   const context = typeof article === 'string' ? '' : [
     article?.summary, article?.excerpt, article?.sourceExcerpt, article?.source_excerpt,
-    article?.category, article?.location, article?.tags, article?.body
+    article?.category, article?.location, article?.tags, article?.body, article?.source_full_text, article?.research_context
   ].flatMap(value => Array.isArray(value) ? value : [value]).filter(Boolean).join(' ')
 
   const headline = tokenSet(title)
@@ -479,7 +479,7 @@ export function scoreIllustrativePhotoRelevance(article, candidateTitle, candida
   const title = typeof article === 'string' ? article : String(article?.title || '')
   const context = typeof article === 'string' ? '' : [
     article?.summary, article?.excerpt, article?.sourceExcerpt,
-    article?.source_excerpt, article?.category, article?.tags
+    article?.source_excerpt, article?.category, article?.tags, article?.research_context
   ].flatMap(value => Array.isArray(value) ? value : [value]).filter(Boolean).join(' ')
 
   const entities = new Set(headlineEntityGroups(title).flat())
@@ -544,8 +544,13 @@ export function verifiedLicense(label, url) {
 
 function primarySubjectPhotoScore(article, candidateTitle) {
   const title = typeof article === 'string' ? article : String(article?.title || '')
+  const names = typeof article === 'object' ? groundedPersonNames(article) : []
+  // A catalogued portrait of a named participant can illustrate the article,
+  // but is not evidence that the photograph depicts the reported event.
+  if (names.some(name => containsPhrase(candidateTitle,name))) return 9
   const groups = headlineEntityGroups(title)
-  if (groups.length < 2 || !groups[0]?.length) return 0
+  const locationContext = typeof article === 'object' ? [article.source_excerpt,article.research_context,article.location].filter(Boolean).join(' ') : ''
+  if (groups.length < 2 || !groups[0]?.length || isLocationEntityGroup(groups[0],title,locationContext,article)) return 0
   return containsPhrase(candidateTitle, groups[0].join(' '))
     ? 5 + groups[0].length * 2
     : 0
@@ -588,7 +593,7 @@ export function openverseCandidates(payload, query = '', article = { title: quer
     const description = plain(x.description)
     const width = Number(x.width) || 0, height = Number(x.height) || 0
     const directScore = scorePhotoRelevance(article, title, description)
-    const illustrativeScore = directScore ? 0 : scoreIllustrativePhotoRelevance(article, title, description)
+    const illustrativeScore = directScore ? 0 : primarySubjectPhotoScore(article,title) || scoreIllustrativePhotoRelevance(article, title, description)
     const score = directScore || illustrativeScore
     if (score < MIN_RELEVANCE_SCORE) return []
     const declaredLicence = publicHttps(x.license_url)
@@ -677,9 +682,11 @@ function retryAfterMs(value) {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null
 }
 
-async function fetchProviderJson(url, provider, fetcher) {
+async function fetchProviderJson(url, provider, fetcher, options = {}) {
+  const maxAttempts = Math.max(1, Math.min(3, Math.trunc(Number(options.maxAttempts) || 3)))
+  const timeoutMs = Math.max(3000, Math.min(20000, Math.trunc(Number(options.timeoutMs) || 20000)))
   let lastError
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     checkProvider(provider, fetcher)
     await waitForProviderSlot()
     checkProvider(provider, fetcher)
@@ -687,14 +694,14 @@ async function fetchProviderJson(url, provider, fetcher) {
     try {
       res = await fetcher(url, {
         redirect: 'error',
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(timeoutMs),
         headers: { Accept: 'application/json', 'User-Agent': 'PrimeMediaNewsroom/2.2 (https://the-prime-media.netlify.app; Prime Media newsroom photo discovery)' }
       })
     } catch (error) {
       lastError = error
       const message = String(error?.message || error)
       const retryable = /fetch failed|failed to fetch|network|timeout|timed out|connection|dns|temporarily unavailable/i.test(message)
-      if (!retryable || attempt === 3) throw Error(`${provider} unavailable after ${attempt} attempt(s): ${message}`)
+      if (!retryable || attempt === maxAttempts) throw Error(`${provider} unavailable after ${attempt} attempt(s): ${message}`)
       await new Promise(resolve => setTimeout(resolve, Math.min(8000, attempt * attempt * 1200)))
       continue
     }
@@ -712,7 +719,7 @@ async function fetchProviderJson(url, provider, fetcher) {
       deferProvider(provider, fetcher, wait)
     }
     const retryable = [408, 425, 429].includes(res.status) || res.status >= 500
-    if (!retryable || attempt === 3) {
+    if (!retryable || attempt === maxAttempts) {
       await res.body?.cancel?.().catch(() => undefined)
       throw Error(`${provider} HTTP ${res.status}${res.status === 429 ? ' (rate limited)' : ''}`)
     }
@@ -735,7 +742,7 @@ export function commonsSearchPageIds(searchPayload) {
 }
 
 // Provider wrapper retains the searchCommons(value, fetcher) and searchOpenverse(value, fetcher) call contracts; article context is an additive third argument.
-async function searchCommons(query, fetcher, article) {
+async function searchCommons(query, fetcher, article, options = {}) {
   // Use Commons' REST search endpoint for candidate discovery. The Action API
   // generator=search endpoint can return cirrussearch-too-busy-error during
   // load; REST search/page has been tested as a lighter alternative. Fetch
@@ -743,7 +750,7 @@ async function searchCommons(query, fetcher, article) {
   const searchParams = new URLSearchParams({ q: query, limit: '32' })
   const searchPayload = await fetchProviderJson(
     'https://commons.wikimedia.org/w/rest.php/v1/search/page?' + searchParams,
-    'Wikimedia Commons', fetcher
+    'Wikimedia Commons', fetcher, options
   )
   const pageIds = commonsSearchPageIds(searchPayload)
   if (!pageIds.length) return []
@@ -761,14 +768,14 @@ async function searchCommons(query, fetcher, article) {
   })
   const payload = await fetchProviderJson(
     'https://commons.wikimedia.org/w/api.php?' + infoParams,
-    'Wikimedia Commons', fetcher
+    'Wikimedia Commons', fetcher, options
   )
   return candidates(payload, query, article || { title: query })
 }
 
-async function searchOpenverse(query, fetcher, article) {
+async function searchOpenverse(query, fetcher, article, options = {}) {
   const params = new URLSearchParams({ q: query, page_size: '20', category: 'photograph', license: 'by,by-sa,cc0,pdm', mature: 'false' })
-  const payload = await fetchProviderJson('https://api.openverse.org/v1/images/?' + params, 'Openverse', fetcher)
+  const payload = await fetchProviderJson('https://api.openverse.org/v1/images/?' + params, 'Openverse', fetcher, options)
   return openverseCandidates(payload, query, article || { title: query })
 }
 
@@ -829,9 +836,12 @@ export function availablePhotoProviders(states, now = Date.now()) {
 // On a short recovery retry, don't re-query the catalogue that already worked.
 export function photoRecoveryProviders(ready, discovery, attemptedAt, now = Date.now()) {
   const previous = Date.parse(attemptedAt || '')
+  const unavailableReady = ready.filter(name => discovery?.providers?.[name]?.status === 'unavailable')
   if (!Number.isFinite(previous) || now - previous >= PHOTO_NO_MATCH_RETRY_MS) return [...ready]
+  // Retry providers that previously timed out as soon as their provider cooldown has expired.
+  if (unavailableReady.length && now - previous >= 60_000) return unavailableReady
   if (now - previous < PHOTO_DISCOVERY_RETRY_MS || discovery?.status !== 'unavailable') return []
-  return ready.filter(name => discovery?.providers?.[name]?.status === 'unavailable')
+  return unavailableReady
 }
 
 export function oldestPhotoRow(rows) {
@@ -848,7 +858,8 @@ export async function discoverPhotoLeads(input, fetcher = fetch, options = {}) {
   const context = [item.sourceName, item.source_name, item.sourceExcerpt, item.source_excerpt, item.source_full_text, item.sourceFullText, item.body, item.vision_description, item.category, item.location, item.tags]
     .flatMap(value => Array.isArray(value) ? value : [value])
     .filter(Boolean).join(' ').slice(0, 1200)
-  const queries = newsPhotoQueries(item)
+  const maxQueries = Math.max(1, Math.min(3, Math.trunc(Number(options.maxQueries) || 3)))
+  const queries = newsPhotoQueries(item).slice(0, maxQueries)
   const query = queries[0] || ''
   if (query.length < 3) return { status: 'no_query', query, queries, leads: [], providers: {}, requires_editor_selection: true }
 
@@ -856,11 +867,11 @@ export async function discoverPhotoLeads(input, fetcher = fetch, options = {}) {
   const providerTasks = [
     {
       name: 'Wikimedia Commons',
-      search: () => searchWithFallback(value => searchCommons(value, fetcher, item), queries)
+      search: () => searchWithFallback(value => searchCommons(value, fetcher, item, options), queries)
     },
     {
       name: 'Openverse',
-      search: () => searchWithFallback(value => searchOpenverse(value, fetcher, item), queries)
+      search: () => searchWithFallback(value => searchOpenverse(value, fetcher, item, options), queries)
     }
   ]
 
