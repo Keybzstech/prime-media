@@ -38,6 +38,8 @@ const SERVICE_ROLE_KEY =
 
 function allowedOrigins(): Set<string> {
   const local = [
+    "https://the-prime-media.pages.dev",
+    "https://the-prime-media.netlify.app",
     "http://127.0.0.1:5199",
     "http://localhost:5199",
     "http://localhost:5173",
