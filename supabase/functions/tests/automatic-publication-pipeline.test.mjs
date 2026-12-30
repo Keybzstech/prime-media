@@ -5,10 +5,17 @@ import {stripTypeScriptTypes} from 'node:module'
 import {chooseAutomatedDraftAction,rankResearchQueueCandidates,selectResearchBatch} from '../_shared/automationPolicy.mjs'
 import {tavilySearchRequest,tavilySearchHosts,approvedFeedHost,independentPublisherKey,rssEvidenceReady} from '../_shared/freeResearch.mjs'
 import {resolveRegisteredArticle,publisherFeedExcerpt,feedPublicationTimestamp} from '../_shared/publishingFeedIntake.mjs'
+import {calculateAutomationRunStatus} from '../_shared/automationRunStatus.mjs'
 const root='https://example.com'
 const source=(id,host,authorized=false)=>({id,source_homepage:'https://'+host,enabled:true,usage_permission:'approved',source_type:'rss',rights_status:authorized?'approved':'not_reviewed',full_text_research_allowed:authorized,rights_reference:authorized?'https://'+host+'/rights':null})
 const now=Date.parse('2026-12-20T02:00:00Z'),event=now-86400000
 const title='Regional drought threatens harvest'
+test('run-budget deferrals are partial work, not failed runs',()=>{
+ assert.equal(calculateAutomationRunStatus({run_budget_deferred:1}), 'partial')
+ assert.equal(calculateAutomationRunStatus({errors:['unexpected failure']}), 'failed')
+ assert.equal(calculateAutomationRunStatus({run_budget_deferred:1,research_ready:1}), 'partial')
+})
+
 test('automatic mode cannot generate a one-source draft, manual mode can',()=>{
  const item={full_text_permission:'approved',source_full_text:'a'.repeat(800)}
  assert.equal(chooseAutomatedDraftAction('automatic',item),null)
@@ -21,7 +28,7 @@ test('search has a bounded event-date window and remains one basic request',()=>
  assert.equal(tavilySearchRequest(title,'',['other.example'],NaN,now),null)
  assert.equal(tavilySearchRequest(title,'',['other.example'],now+3600000,now),null)
 })
-test('approved RSS-only alternate hosts may supply metadata only without authorizing extraction',()=>{
+test('approved RSS-only publishers remain metadata discovery hosts without authorizing extraction',()=>{
  const sources=[source('a','a.example',true),source('b','b.example',false),source('c','c.example',true),{...source('d','d.example',true),rights_status:'revoked'}]
  assert.deepEqual(tavilySearchHosts(sources,root,'original'),['a.example','b.example','c.example'])
  const existing=[{url:'https://a.example/news/1',evidence_type:'authorized_article_text',text:Array(280).fill('evidence').join(' ')}]
@@ -66,16 +73,30 @@ test('queue ranking prefers a story with two independent potential corroborating
 })
 test('continuation and photo desk execute before new research; automatic photo lanes filter by evidence',()=>{
  const worker=readFileSync(new URL('../newsroom-automation-worker/index.ts',import.meta.url),'utf8')
- assert.ok(worker.indexOf('// Continue a researched draft')<worker.indexOf('// Research one fresh and one older'))
+ assert.ok(worker.indexOf('// Continue one researched brief')<worker.indexOf('// Research one fresh and one older'))
  assert.ok(worker.indexOf('// Retry imports for previously discovered leads')<worker.indexOf('// Research one fresh and one older'))
- assert.match(worker,/settings.publishing_mode==='automatic' \? photoBase\(\).eq\('research_status','candidate_ready'\)/)
+ assert.match(worker,/settings.publishing_mode\s*===\s*'automatic'\s*\?\s*photoBase\(\)\.eq\('research_status',\s*'candidate_ready'\)/)
  assert.match(worker,/if \(settings.publishing_mode === 'manual'\) \{/)
+ assert.match(worker,/mergedLeads\.slice\(0,1\)/)
+ assert.match(worker,/maxQueries:\s*1/)
+ assert.match(worker,/maxAttempts:\s*1/)
+ assert.match(worker,/timeoutMs:\s*8000/)
+ assert.match(worker,/AbortSignal\.timeout\(12000\)/)
+ assert.match(worker,/AbortSignal\.timeout\(30000\)/)
+ assert.match(worker,/AbortSignal\.timeout\(45_000\)/)
+ assert.match(worker,/isPermanentPhotoCandidateFailure/)
+ assert.match(worker,/report\.photo_discovery_import_skipped\+\+/)
+ assert.match(worker,/The retry cursor has already advanced/)
+ assert.match(worker,/const runBudgetMs = 70_000/)
+ assert.match(worker,/hasRunBudget\(60_000\)/)
+ assert.match(worker,/hasRunBudget\(45_000\)/)
+ assert.match(worker,/run_budget_deferred/)
  const draft=readFileSync(new URL('../news-editorial-draft/index.ts',import.meta.url),'utf8')
  assert.match(draft,/prime_media_validate_auto_research/)
- assert.match(draft,/prime_media_researched_article_v5_attempt_/)
+ assert.match(draft,/prime_media_researched_article_v17_/)
 })
-test('all four Edge Function entrypoints parse as TypeScript',()=>{
- for(const path of ['news-automation','news-article-research','news-editorial-draft','newsroom-automation-worker']) {
+test('all six core Edge Function entrypoints parse as TypeScript',()=>{
+ for(const path of ['news-automation','news-article-research','news-editorial-draft','newsroom-automation-worker','news-image-search','news-image-download']) {
   const source=readFileSync(new URL('../'+path+'/index.ts',import.meta.url),'utf8')
   assert.doesNotThrow(()=>stripTypeScriptTypes(source,{mode:'strip'}),path)
  }
