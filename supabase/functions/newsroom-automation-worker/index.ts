@@ -969,6 +969,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
 
     } // End manual single-source drafting lane.
 
+    let blogQueueAvailable = false
     // Continue a researched draft with its own bounded retry clock.
     if (!configFailure && hasRunBudget(60_000)) {
       try {
@@ -1320,7 +1321,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Only already-qualified evidence candidates can bypass a new research run.
     // Primary-source-only candidate promotion has been retired under the strict
     // two-independent-publisher / 300 corroboration-word publication policy.
-    let blogQueueAvailable = false
+    blogQueueAvailable = false
     if (!configFailure && settings.publishing_mode === 'automatic') {
       const {count,error:countError}=await db.from('newsroom_ingestion_queue')
         .select('id',{count:'exact',head:true})
