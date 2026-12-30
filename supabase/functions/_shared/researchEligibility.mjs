@@ -73,3 +73,15 @@ export function assessPublisherEvidence(sources, publishers, originalSourceId, p
 
 
 
+
+
+export function isSubstantiveDuplicate(left, right, threshold = 0.82) {
+  const tokens = value => new Set((plainText(value).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []))
+  const a = tokens(left), b = tokens(right)
+  if (!a.size || !b.size) return false
+  const smaller = Math.min(a.size,b.size)
+  if (smaller < 8) return false
+  let shared = 0
+  for (const token of a) if (b.has(token)) shared++
+  return shared / smaller >= threshold
+}
