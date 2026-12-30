@@ -67,3 +67,9 @@ test('admin-command operational grants unlock only the explicitly granted full-t
  assert.equal(canExtractResearchText({...granted,full_text_research_allowed:false}),false)
  assert.equal(canExtractResearchText({...granted,rights_status:'revoked'}),false)
 })
+
+test('permanently invalid image dimensions are skipped in the retry lane instead of failing the run',()=>{
+ const s=readFileSync(new URL('../supabase/functions/newsroom-automation-worker/index.ts',import.meta.url),'utf8')
+ const retryLane=s.slice(s.indexOf('for (const lead of batch)'))
+ assert.match(retryLane,/catch \(error\)\s*\{[\s\S]*isPermanentPhotoCandidateFailure\(error\)[\s\S]*photo_discovery_import_skipped\+\+/)
+})
