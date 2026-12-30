@@ -66,3 +66,14 @@ It provides explicit administrator commands for feed intake, content reuse, full
 The command-driven publisher-rights SQL has been applied directly to the connected Supabase project. See `supabase/operations/PRIME_MEDIA_PRODUCTION_SQL_APPLIED_20261220.md` for the migration versions, RPC contract, commands and verification. No publisher permissions were granted automatically. Do not reapply the superseded draft migration retained in `supabase/operations/archived-migrations/`.
 
 **Latest release note:** See [verified repair and manual deployment](PRIME_MEDIA_VERIFIED_REPAIR_20261220.md) for the 20 December corrective release and current production/test status. Earlier snapshots are historical.
+
+
+## Cloudflare Pages — canonical production
+
+The canonical public website is `https://the-prime-media.pages.dev`. Production frontend hosting is intended to run on Cloudflare Pages from the `main` branch, with `npm run build` and `dist` as the build output. Configure the required public environment variables and verified publisher contact details before deployment. Follow [CLOUDFLARE_PAGES_DEPLOYMENT.md](./CLOUDFLARE_PAGES_DEPLOYMENT.md) for the release checklist.
+
+The existing `netlify.toml` is retained for compatibility and legacy preview use. Do not switch production traffic to Netlify or rename/delete the existing Netlify site as part of routine releases. Cloudflare account/dashboard controls are not connected here, so repository preparation does not claim a production Pages deployment or DNS change.
+
+## Migration reconciliation warning
+
+Production migration history contains versions whose original SQL sources are not present in this repository, as documented in `supabase/MIGRATION_RECONCILIATION_MANIFEST.json`. Do not replay the migration directory, run an unconditional `supabase db push`, or treat this branch as a complete production migration baseline. Recover the missing SQL from a trusted backup or prepare a separately reviewed schema baseline. The storage role-guard migration is review material until its policy effects are checked against live production.
