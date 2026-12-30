@@ -3,7 +3,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { selectResearchEvidence, independentPublisherKey } from '../_shared/freeResearch.mjs'
 import { usableResearch, primaryArticleEvidenceReady } from '../_shared/researchContinuation.mjs'
-import { articleWords, cleanProseSection, assembleProseSections, mergeProseSections, buildAttributedEvidenceBrief, privateDraftReviewNotes } from '../_shared/articleAssembly.mjs'
+import { articleWords, cleanProseSection, assembleProseSections, mergeProseSections, buildAttributedEvidenceBrief, privateDraftReviewNotes, findLongVerbatimRun } from '../_shared/articleAssembly.mjs'
 import { assessEditorialReadiness } from '../_shared/editorialReadiness.mjs'
 import { buildProviderPlan, classifyProviderFailure, requestStructuredJson } from '../_shared/aiProvider.mjs'
 
@@ -522,8 +522,48 @@ Deno.serve(async (request: Request): Promise<Response> => {
       // The database validates and atomically saves the article. A failed quality check
       // does not save a draft; a third section can still be generated if needed.
       const saveAssembledCandidate = async (opening: GeneratedDraft, finalContent: string, allowMore: boolean): Promise<Response | null> => {
-        const generated={...opening,verification_checks:privateDraftReviewNotes()}
-      const {data: saved, error: saveError} = await db.rpc('newsroom_save_researched_editorial_candidate', { p_queue_id: record.id, p_evidence: evidence, p_headline: generated.headline, p_body: finalContent, p_notes: generated.verification_checks.join('\n') })
+        let candidateBody = finalContent
+        let candidateDraft = opening
+        // Mirror the database's 16-word source-overlap rule before attempting
+        // the atomic save. If the local model paraphrased too closely, request
+        // one bounded originality rewrite rather than weakening the DB gate.
+        if (findLongVerbatimRun(candidateBody, evidenceBrief, 16)) {
+          const rewriteSchemaName = 'prime_media_researched_article_v18_originality_' +
+            (allowMore ? 'two_section' : 'full_article') + '_attempt_' + attempt
+          const rewriteSchema = {
+            type:'object', additionalProperties:false,
+            properties:{
+              headline:{type:'string',maxLength:180,description:'Short factual headline'},
+              content:{type:'string',maxLength:5000,description:'A complete original article of at least 180 words in 3–5 paragraphs.'},
+              verification_checks:{type:'array',items:{type:'string'},maxItems:0,description:'Leave empty: []'}
+            },
+            required:['headline','content','verification_checks']
+          }
+          const rewriteInput = {...articleInput, draft_to_rewrite:candidateBody}
+          const rewritePrompt = [
+            'Rewrite draft_to_rewrite from scratch as a complete, neutral, original news article of 180–260 words in 3–5 paragraphs.',
+            'Use only facts explicitly supported by the supplied evidence. Preserve exact attribution, uncertainty and supported figures. Do not add context, quotations or facts.',
+            'HARD ORIGINALITY RULE: no sequence of 16 consecutive words in your output may appear in any supplied evidence source. Do not copy source sentences or long phrases. Rebuild every sentence in genuinely different wording and structure.',
+            'Do not repeat facts within the article. Do not use lists, links, metadata or padding. If the evidence cannot support 180 words, do not invent or copy to reach the target.',
+            'Return verification_checks as an empty array.'
+          ].join(' ')
+          const rewritten = await requestStructuredDraft(
+            rewriteInput,rewritePrompt,rewriteSchemaName,rewriteSchema,
+            providerPlan,2400,record.id,true,true,opening.headline
+          )
+          candidateBody = formatArticleContent(rewritten.content)
+          candidateDraft = rewritten
+          if (articleWords(candidateBody) < 180 || findLongVerbatimRun(candidateBody, evidenceBrief, 16)) {
+            console.warn('RESEARCH_DRAFT_ORIGINALITY_REWRITE_REJECTED', JSON.stringify({
+              queue_item_id:record.id, attempt, word_count:articleWords(candidateBody),
+              retryable:allowMore
+            }))
+            if (allowMore) return null
+            return reply(origin,422,{error:'The article still contains source-overlapping prose after an originality rewrite; no draft was saved.'})
+          }
+        }
+        const generated={...candidateDraft,verification_checks:privateDraftReviewNotes()}
+      const {data: saved, error: saveError} = await db.rpc('newsroom_save_researched_editorial_candidate', { p_queue_id: record.id, p_evidence: evidence, p_headline: generated.headline, p_body: candidateBody, p_notes: generated.verification_checks.join('\n') })
       if (saveError) {
         if (/research gate|research evidence|publisher permission|publisher research permission|research candidate changed/i.test(saveError.message)) return reply(origin,422,{error:'Research evidence or current publisher authorization changed; refresh research.'})
         if (/research draft failed|draft incomplete/i.test(saveError.message)) {
