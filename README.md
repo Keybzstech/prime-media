@@ -43,6 +43,10 @@ It provides explicit administrator commands for feed intake, content reuse, full
 4. Run `npm run dev`.
 5. Run `npm test`, `npm run audit`, and `npm run build` before deployment.
 
+## Windows local AI workers
+
+The distributed Ollama laptop worker installer, credential importer, health preflight and optional scheduled-task helper are in `scripts/local-ai/`. Follow [`docs/LOCAL_AI_WORKER_WINDOWS.md`](docs/LOCAL_AI_WORKER_WINDOWS.md). Each device uses its own revocable credential protected with Windows DPAPI. The worker only performs private AI preparation; editorial review and server-side publication gates remain in force.
+
 ## Release and deployment safety
 
 - The publisher-rights migrations are already applied in production. The obsolete draft is retained for historical reference outside the active migration directory. Compare all local and remote migration histories before any future schema deployment.
