@@ -5,7 +5,7 @@ import TrackedAdvertisement from './components/TrackedAdvertisement.jsx'
 import DOMPurify from 'dompurify'
 import { sanitizePublicArticleBody, removeDuplicateSummaryLead } from './lib/publicArticleContent.mjs'
 import { articlePath, readArticleRoute, findArticleForRoute } from './lib/publicRoutes.mjs'
-import { selectRelatedArticles } from './lib/relatedArticles.mjs'
+import { selectRelatedArticles, selectSidebarStories } from './lib/relatedArticles.mjs'
 import { buildPublicSeo, safeJsonLd } from './lib/publicSeo.mjs'
 import { formatPublishedDate } from './lib/articlePresentation.mjs'
 import './App.css'
@@ -683,6 +683,7 @@ function PublicSite() {
   const showFeatured = Boolean(featured && !search && category === 'All News')
   const gridArticles = useMemo(() => showFeatured ? filtered.filter(a => a.id !== featured.id) : filtered, [filtered, showFeatured, featured])
   const visibleArticles = useMemo(() => gridArticles.slice(0, visibleCount), [gridArticles, visibleCount])
+  const sidebarStories = useMemo(() => selectSidebarStories(articles, featured, 5), [articles, featured])
   const remainingCount = Math.max(0, gridArticles.length - visibleCount)
   useEffect(() => { setVisibleCount(ARTICLES_PER_PAGE) }, [category, search])
   const breakingArticle = articles.find((article) => article.breaking)
@@ -984,7 +985,7 @@ function PublicSite() {
 
         <aside className="sidebar right-sidebar">
           <h3>MORE FROM PRIME MEDIA</h3>
-          {articles.slice(0, 5).map((a) => (
+          {sidebarStories.map((a) => (
             <a className="top-story" key={a.id} href={articlePath(a)} onClick={event => { event.preventDefault(); open(a) }}><small>{a.category}</small>{a.title}</a>
           ))}
           <div className="side-box"><h3>EDITORIAL</h3><p>Prime Media combines automated research safeguards with editorial review. Read our editorial standards.</p></div>
