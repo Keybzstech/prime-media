@@ -29,7 +29,7 @@ test('only distinct relevant live public articles; shared topic outweighs catego
     {id:'6',slug:'unrelated',title:'Football game',category:'Sports'}
   ]
   assert.deepEqual(selectRelatedArticles(articles,current).map(x=>x.id),['2','3'])
-  assert.equal(articlePath(selectRelatedArticles(articles,current)[0]),'/news/school-funding')
+  assert.equal(articlePath(selectRelatedArticles(articles,current)[0]),'/news/school-funding/')
   assert.deepEqual(selectRelatedArticles([current],current),[])
 })
 test('recommendations are deduplicated by canonical route and limited to three', () => {
