@@ -70,6 +70,15 @@ export default function PrivateReaderChat() {
 
   useEffect(() => {
     let active = true
+
+    // Public previews may intentionally omit Supabase credentials. Keep the
+    // optional chat widget from crashing the entire public newsroom in that case.
+    if (!supabase) {
+      setIdentityLoading(false)
+      notify('Private chat is unavailable in this preview because the newsroom connection is not configured.', 'info')
+      return () => { active = false }
+    }
+
     const initialize = async () => {
       try {
         const { data, error } = await supabase.auth.getSession()
@@ -178,6 +187,9 @@ export default function PrivateReaderChat() {
   }, [messages, open])
 
   async function ensureReaderSession() {
+    if (!supabase) {
+      throw new Error('Private chat is unavailable because the newsroom connection is not configured.')
+    }
     if (session?.user?.id) return session
     const { data, error } = await supabase.auth.signInAnonymously({
       options: { data: { account_purpose: 'private_newsroom_chat' } }
