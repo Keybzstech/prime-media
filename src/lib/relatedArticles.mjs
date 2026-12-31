@@ -34,3 +34,19 @@ export function selectRelatedArticles(articles, current) {
     return true
   }).slice(0, 3).map(row => row.item)
 }
+
+
+/** Select distinct recent sidebar stories without repeating the lead story. */
+export function selectSidebarStories(articles, featured, limit = 5) {
+  if (!Array.isArray(articles) || limit <= 0) return []
+  const featuredPath = featured ? articlePath(featured) : null
+  const seen = new Set()
+  return articles.filter(item => {
+    if (!item || !item.id || !key(item.title) || String(item.id).startsWith('demo-')) return false
+    if ((item.status != null && item.status !== 'published') || item.is_public === false || item.isPublic === false) return false
+    const path = articlePath(item)
+    if (!path || path === '/' || path === featuredPath || seen.has(path)) return false
+    seen.add(path)
+    return true
+  }).slice(0, limit)
+}
