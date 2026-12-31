@@ -1063,8 +1063,19 @@ Deno.serve(async (request: Request): Promise<Response> => {
           const retryAt = new Date().toISOString()
           const discovery = item.photo_discovery || {}
           const allLeads = Array.isArray(discovery.leads) ? discovery.leads : []
-          const leads = settings.publishing_mode==='automatic' ? allLeads.filter((lead: any)=>String(lead?.match_type || '').toLowerCase()==='direct' && lead?.usable===true) : allLeads
+          // Remember candidates that repeatedly fail verified binary-dimension checks.
+          // This is only an import-quality exclusion; provider rights metadata and
+          // editorial review state remain unchanged.
+          const rejectedLeadIds = Array.isArray(discovery.rejected_import_lead_ids)
+            ? discovery.rejected_import_lead_ids.filter((id: unknown): id is string => typeof id === 'string').slice(-100)
+            : []
+          const rejectedLeadSet = new Set(rejectedLeadIds)
+          const eligibleLeads = allLeads.filter((lead: any) => !rejectedLeadSet.has(String(lead?.id || '')))
+          const leads = settings.publishing_mode==='automatic'
+            ? eligibleLeads.filter((lead: any)=>String(lead?.match_type || '').toLowerCase()==='direct' && lead?.usable===true)
+            : eligibleLeads
           const { batch, nextCursor } = photoImportRetryBatch(leads, discovery.import_retry_cursor, 1)
+          const permanentlyRejectedThisRun: string[] = []
           if (!batch.length) {
             report.photo_discovery_deferred++
             report.photo_discovery_no_direct_lead++
@@ -1105,12 +1116,38 @@ Deno.serve(async (request: Request): Promise<Response> => {
                    report.photo_discovery_import_skipped++
             } catch (error) {
               if (isPermanentPhotoCandidateFailure(error)) {
-                // The retry cursor has advanced. A permanently unusable image must
-                // not turn a scheduled retry into a failed newsroom run.
+                // Persist the candidate exclusion so later scheduled runs do not
+                // cycle back to the same image after the cursor wraps around.
+                const rejectedId = String(lead?.id || '').trim()
+                if (rejectedId && !rejectedLeadSet.has(rejectedId)) {
+                  rejectedLeadSet.add(rejectedId)
+                  permanentlyRejectedThisRun.push(rejectedId)
+                }
                 report.photo_discovery_import_skipped++
                 continue
               }
               failures.push(error instanceof Error ? error.message.slice(0,160) : 'import failed')
+            }
+          }
+          if (permanentlyRejectedThisRun.length) {
+            const persistedRejectedIds = [...rejectedLeadSet].slice(-100)
+            const { error: rejectionSaveError } = await db.from('newsroom_ingestion_queue')
+              .update({
+                photo_discovery: {
+                  ...discovery,
+                  import_retry_cursor: nextCursor,
+                  rejected_import_lead_ids: persistedRejectedIds
+                },
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', item.id)
+              .eq('photo_import_retry_at', retryAt)
+              .eq('review_status', 'pending')
+              .is('published_article_id', null)
+              .is('selected_media_id', null)
+            if (rejectionSaveError) {
+              report.photo_discovery_import_errors++
+              report.errors.push('Could not persist rejected photo candidates for ' + item.id + ': ' + rejectionSaveError.message.slice(0,160))
             }
           }
           if (!attached && failures.length) {
