@@ -5,7 +5,7 @@
 export function articlePath(article) {
   const value = String(article?.slug || article?.id || '').trim()
   if (!value) return '/'
-  return `/news/${encodeURIComponent(value)}`
+  return `/news/${encodeURIComponent(value)}/`
 }
 
 export function readArticleRoute(locationLike = window.location) {
