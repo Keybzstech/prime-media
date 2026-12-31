@@ -25,7 +25,7 @@ export function buildPublicSitemap(articles, origin) {
   for (const article of Array.isArray(articles) ? articles : []) {
     const slug = String(article?.slug || article?.id || '').trim()
     if (!slug || slug.includes('/') || slug.includes('\\')) continue
-    const loc = base + '/news/' + encodeURIComponent(slug)
+    const loc = base + '/news/' + encodeURIComponent(slug) + '/'
     const lastmod = isoDate(article.updated_at || article.published_at || article.created_at)
     if (!entries.has(loc) || lastmod) entries.set(loc, lastmod)
   }
