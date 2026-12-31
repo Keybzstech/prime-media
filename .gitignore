@@ -28,3 +28,9 @@ UPLOAD-TO-GITHUB.ps1
 .netlify/
 supabase/functions/news-automation/index.ts.before-relative-url-fix
 backup-*/
+
+# Local AI worker credentials and per-device configuration
+prime-media-worker-credential.json
+worker-credential.xml
+worker.json
+NEWSROOM_*_SECRETS.generated.sql
