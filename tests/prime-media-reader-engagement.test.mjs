@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { selectRelatedArticles } from '../src/lib/relatedArticles.mjs'
+import { selectRelatedArticles, selectSidebarStories } from '../src/lib/relatedArticles.mjs'
 import { sanitizePublicArticleBody, publicSummary } from '../src/lib/publicArticleContent.mjs'
 import { articlePath } from '../src/lib/publicRoutes.mjs'
 
@@ -29,7 +29,7 @@ test('only distinct relevant live public articles; shared topic outweighs catego
     {id:'6',slug:'unrelated',title:'Football game',category:'Sports'}
   ]
   assert.deepEqual(selectRelatedArticles(articles,current).map(x=>x.id),['2','3'])
-  assert.equal(articlePath(selectRelatedArticles(articles,current)[0]),'/news/school-funding')
+  assert.equal(articlePath(selectRelatedArticles(articles,current)[0]),'/news/school-funding/')
   assert.deepEqual(selectRelatedArticles([current],current),[])
 })
 test('recommendations are deduplicated by canonical route and limited to three', () => {
@@ -38,4 +38,12 @@ test('recommendations are deduplicated by canonical route and limited to three',
   const result = selectRelatedArticles(items,current)
   assert.equal(result.length,3)
   assert.equal(new Set(result.map(articlePath)).size,3)
+})
+
+
+test('sidebar excludes the lead story and deduplicates canonical routes', () => {
+  const lead = { id: '1', slug: 'lead-story', title: 'Lead story', status: 'published', is_public: true }
+  const stories = [lead, { id: '2', slug: 'other-story', title: 'Other story', status: 'published', is_public: true }, { id: '3', slug: 'other-story', title: 'Duplicate route', status: 'published', is_public: true }, { id: '4', slug: 'hidden-story', title: 'Hidden story', status: 'published', is_public: false }]
+  assert.deepEqual(selectSidebarStories(stories, lead, 5).map(item => item.id), ['2'])
+  assert.deepEqual(selectSidebarStories(stories, null, 1).map(item => item.id), ['1'])
 })
