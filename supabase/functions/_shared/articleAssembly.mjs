@@ -141,3 +141,35 @@ export function findLongVerbatimRun(body, sources, minWords = 16) {
   }
   return null
 }
+
+// Collect distinct copied runs for a compact local-model rewrite prompt.
+// The full captured sources remain in the server-side validator; they are not
+// duplicated into the prompt, which can overwhelm smaller local models.
+export function findLongVerbatimRuns(body, sources, minWords = 16, maxRuns = 12) {
+  const width = Math.max(1, Math.min(64, Math.trunc(Number(minWords) || 16)))
+  const limit = Math.max(1, Math.min(32, Math.trunc(Number(maxRuns) || 12)))
+  const sourceSets = (Array.isArray(sources) ? sources : []).map(source => {
+    const tokens = originalityTokens(typeof source === 'string' ? source : source?.text)
+    const grams = new Set()
+    for (let i = 0; i + width <= tokens.length; i++) {
+      grams.add(tokens.slice(i, i + width).join(' '))
+    }
+    return grams
+  })
+  const tokens = originalityTokens(body)
+  const phrases = []
+  const seen = new Set()
+  for (let i = 0; i + width <= tokens.length && phrases.length < limit;) {
+    const phrase = tokens.slice(i, i + width).join(' ')
+    if (sourceSets.some(grams => grams.has(phrase))) {
+      if (!seen.has(phrase)) {
+        phrases.push(phrase)
+        seen.add(phrase)
+      }
+      i += width
+    } else {
+      i++
+    }
+  }
+  return phrases
+}

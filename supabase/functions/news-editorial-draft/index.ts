@@ -3,7 +3,7 @@ import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { selectResearchEvidence, independentPublisherKey } from '../_shared/freeResearch.mjs'
 import { usableResearch, primaryArticleEvidenceReady } from '../_shared/researchContinuation.mjs'
-import { articleWords, cleanProseSection, assembleProseSections, mergeProseSections, buildAttributedEvidenceBrief, privateDraftReviewNotes, findLongVerbatimRun, selectEvidenceSection } from '../_shared/articleAssembly.mjs'
+import { articleWords, cleanProseSection, assembleProseSections, mergeProseSections, buildAttributedEvidenceBrief, privateDraftReviewNotes, findLongVerbatimRun, findLongVerbatimRuns, selectEvidenceSection } from '../_shared/articleAssembly.mjs'
 import { assessEditorialReadiness } from '../_shared/editorialReadiness.mjs'
 import { buildProviderPlan, classifyProviderFailure, requestStructuredJson } from '../_shared/aiProvider.mjs'
 
@@ -529,7 +529,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         // the atomic save. If the local model paraphrased too closely, request
         // one bounded originality rewrite rather than weakening the DB gate.
         if (findLongVerbatimRun(candidateBody, sourceOverlapTexts, 16)) {
-          const rewriteSchemaName = 'prime_media_researched_article_v18_originality_' +
+          const rewriteSchemaName = 'prime_media_researched_article_v19_originality_' +
             (allowMore ? 'two_section' : 'full_article') + '_attempt_' + attempt
           const rewriteSchema = {
             type:'object', additionalProperties:false,
@@ -540,13 +540,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
             },
             required:['headline','content','verification_checks']
           }
-          const rewriteInput = {...articleInput, draft_to_rewrite:candidateBody, source_overlap_texts:sourceOverlapTexts.map((source:any)=>({publisher:clean(source.publisher,160),title:clean(source.title,350),text:clean(source.text,12000)}))}
+          const overlapPhrases = findLongVerbatimRuns(candidateBody, sourceOverlapTexts, 16, 12)
+          const rewriteInput = {...articleInput, draft_to_rewrite:candidateBody, source_overlap_phrases:overlapPhrases}
           const rewritePrompt = [
-            'Rewrite draft_to_rewrite from scratch as a complete, neutral, original news article of 180–260 words in 3–5 paragraphs.',
-            'Use only facts explicitly supported by the supplied evidence. Preserve exact attribution, uncertainty and supported figures. Do not add context, quotations or facts.',
-            'HARD ORIGINALITY RULE: no sequence of 16 consecutive words in your output may appear in any supplied evidence source. Do not copy source sentences or long phrases. Rebuild every sentence in genuinely different wording and structure.',
-            'Do not repeat facts within the article. Do not use lists, links, metadata or padding. If the evidence cannot support 180 words, do not invent or copy to reach the target.',
-            'Return verification_checks as an empty array.'
+            'Rewrite draft_to_rewrite as a complete, neutral, original news article of 180–260 words in 3–5 short paragraphs.',
+            'The draft already contains supported facts. Preserve its full fact set, exact attribution, uncertainty and figures; do not reduce it to a summary, introduction, outline or key-points list.',
+            'Use only facts explicitly supported by the supplied evidence. Do not add context, quotations or facts. Do not repeat facts.',
+            'The source_overlap_phrases list contains exact copied 16-word runs. Do not use any listed phrase. Rebuild those sentences with genuinely different wording and structure.',
+            'No sequence of 16 consecutive words in your output may appear in the supplied evidence. Do not copy source sentences or long phrases.',
+            'Return only the complete article in content. No preamble, explanation, list, links or metadata. Return verification_checks as an empty array.'
           ].join(' ')
           const rewritten = await requestStructuredDraft(
             rewriteInput,rewritePrompt,rewriteSchemaName,rewriteSchema,
