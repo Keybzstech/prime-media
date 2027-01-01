@@ -9,7 +9,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const migrationsDir = path.join(root, 'supabase', 'migrations')
 const manifestPath = path.join(root, 'supabase', 'MIGRATION_RECONCILIATION_MANIFEST.json')
 
-const sha256 = value => createHash('sha256').update(value).digest('hex')
+const sha256 = value => createHash('sha256')
+  .update(value.toString('utf8').replace(/\r\n?/g, '\n'), 'utf8')
+  .digest('hex')
 
 test('migration manifest matches every local migration filename and checksum', async () => {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
@@ -47,4 +49,12 @@ test('migration manifest accurately records source/production drift and blocks u
     assert.equal(manifest.safe_to_push, false)
     assert.match(manifest.status, /BLOCKED/)
   }
+})
+
+test('migration checksum normalization is stable across Windows and Unix line endings', () => {
+  const source = 'create table checksum_probe (id integer);\n'
+  const windowsBytes = Buffer.from(source.replace(/\n/g, '\r\n'), 'utf8')
+  const unixBytes = Buffer.from(source, 'utf8')
+
+  assert.equal(sha256(windowsBytes), sha256(unixBytes))
 })
