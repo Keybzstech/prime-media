@@ -1039,7 +1039,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (!configFailure && Deno.env.get('PRIME_MEDIA_FREE_PHOTO_DISCOVERY') !== 'false' && hasRunBudget(30_000)) {
       const retryCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString()
       const retryBase = db.from('newsroom_ingestion_queue').select('id,title,original_url,source_name,source_excerpt,source_images,photo_discovery,photo_discovery_attempted_at,photo_import_retry_at,rewritten_draft')
-      const retryRows = await (settings.publishing_mode==='automatic' ? retryBase.eq('research_status','candidate_ready').gte('source_published_at',new Date(Date.now()-72*60*60000).toISOString()).lte('source_published_at',new Date().toISOString()).contains('photo_discovery', {leads:[{match_type:'direct',usable:true}]}) : retryBase.not('rewritten_draft','is',null)).eq('review_status','pending')
+      const retryQuery = settings.publishing_mode === 'automatic' ? retryBase.eq('research_status','candidate_ready') : retryBase.not('rewritten_draft','is',null)
+      const scopedRetryQuery = settings.publishing_mode === 'automatic'
+        ? retryQuery.gte('source_published_at',new Date(Date.now()-72*60*60000).toISOString()).lte('source_published_at',new Date().toISOString()).contains('photo_discovery', {leads:[{match_type:'direct',usable:true}]})
+        : retryQuery
+      const retryRows = await scopedRetryQuery.eq('review_status','pending')
         .is('published_article_id',null).is('selected_media_id',null)
         .not('photo_discovery->leads->0','is',null)
         .or('photo_import_retry_at.is.null,photo_import_retry_at.lt.' + retryCutoff)

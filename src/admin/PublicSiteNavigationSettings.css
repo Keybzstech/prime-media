@@ -1,0 +1,95 @@
+.prime-nav-settings { display: grid; gap: 16px; }
+.prime-nav-settings-intro { display:flex; align-items:flex-start; justify-content:space-between; gap:18px; margin:0 0 4px; }
+.prime-nav-settings-intro h3 { margin:5px 0 6px; color:#071a2d; font:700 25px/1.2 Georgia,'Times New Roman',serif; }
+.prime-nav-settings-intro p { max-width:760px; margin:0; color:#657386; font-size:13px; line-height:1.65; }
+.prime-nav-public-badge { flex:0 0 auto; padding:7px 10px; border:1px solid #cfe5d7; border-radius:20px; background:#effaf3; color:#17633e; font-size:10px; font-weight:850; }
+.prime-nav-alert { display:grid; gap:5px; padding:13px 15px; border:1px solid #f0d89c; border-left:4px solid #d89b2b; border-radius:6px; background:#fff9eb; color:#694d19; font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.prime-nav-alert.is-error { border-color:#f0c7cb; border-left-color:#c91d2b; background:#fff5f5; color:#8f1721; }
+.prime-nav-alert.is-success { border-color:#cfe5d7; border-left-color:#20834e; background:#f0fbf4; color:#17633e; }
+.prime-nav-alert small { font-size:11px; }
+.prime-nav-panel { display:grid; gap:16px; padding:22px; }
+.prime-nav-panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+.prime-nav-panel-heading h4 { margin:0 0 5px; color:#132a42; font-size:15px; }
+.prime-nav-panel-heading p { margin:0; color:#718093; font-size:11px; line-height:1.55; }
+.prime-nav-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; }
+.prime-nav-form-grid label,.prime-nav-column-title,.prime-nav-link-row label,.prime-nav-topic-name { display:grid; gap:6px; color:#425267; font-size:11px; font-weight:800; }
+.prime-nav-form-grid input,.prime-nav-column-title input,.prime-nav-link-row input:not([type=checkbox]),.prime-nav-topic-name input,.prime-nav-subtopic-row > input { width:100%; min-width:0; min-height:39px; padding:9px 10px; border:1px solid #d7dfe7; border-radius:5px; background:#fff; color:#14243a; font:500 12px Inter,ui-sans-serif,system-ui,sans-serif; }
+.prime-nav-form-grid small { color:#7b8794; font-size:10px; font-weight:500; }
+.prime-nav-wide { grid-column:1/-1; }
+.prime-nav-link-editor { display:grid; gap:10px; }
+.prime-nav-link-row { display:grid; grid-template-columns:minmax(130px,.8fr) minmax(180px,1.4fr) auto auto; align-items:end; gap:10px; padding:11px; border:1px solid #e5eaf0; border-radius:6px; background:#fbfcfd; }
+.prime-nav-checkbox,.prime-nav-topic-toggles label,.prime-nav-subtopic-row label { display:flex !important; align-items:center; gap:6px !important; min-height:38px; color:#586779 !important; font-size:10px !important; font-weight:700 !important; white-space:nowrap; }
+.prime-nav-checkbox input,.prime-nav-topic-toggles input,.prime-nav-subtopic-row input[type=checkbox] { accent-color:#c91d2b; }
+.prime-nav-topic-card { display:grid; gap:12px; padding:15px; border:1px solid #e1e7ed; border-radius:7px; background:#fbfcfd; }
+.prime-nav-topic-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:12px; }
+.prime-nav-topic-actions { display:flex; flex-wrap:wrap; gap:5px; }
+.prime-nav-topic-toggles { display:flex; flex-wrap:wrap; gap:16px; padding:10px 0; border-top:1px solid #e8edf1; border-bottom:1px solid #e8edf1; }
+.prime-nav-subtopics { display:grid; gap:9px; }
+.prime-nav-subtopics > strong { color:#425267; font-size:11px; }
+.prime-nav-subtopic-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:10px; }
+.prime-nav-subtopic-row > input { min-height:35px; }
+.prime-nav-empty { margin:0; padding:15px; border:1px dashed #cbd5df; border-radius:6px; color:#718093; font-size:12px; }
+.prime-nav-save-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:15px 0 5px; }
+.prime-nav-save-row p { max-width:680px; margin:0; color:#718093; font-size:11px; line-height:1.55; }
+@media(max-width:850px) {
+  .prime-nav-link-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .prime-nav-checkbox { grid-column:1; }
+}
+@media(max-width:620px) {
+  .prime-nav-settings-intro,.prime-nav-panel-heading,.prime-nav-save-row { flex-direction:column; align-items:stretch; }
+  .prime-nav-public-badge { align-self:flex-start; }
+  .prime-nav-form-grid,.prime-nav-link-row,.prime-nav-topic-heading,.prime-nav-subtopic-row { grid-template-columns:minmax(0,1fr); }
+  .prime-nav-wide { grid-column:auto; }
+  .prime-nav-checkbox { grid-column:auto; }
+  .prime-nav-panel { padding:15px; }
+  .prime-nav-topic-toggles { gap:9px 14px; }
+}
+
+
+/* Header behaviour controls */
+.prime-nav-header-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.prime-nav-header-controls label {
+  display: grid;
+  gap: 7px;
+  color: #425267;
+  font-size: 11px;
+  font-weight: 850;
+}
+.prime-nav-header-controls select {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 34px 9px 11px;
+  border: 1px solid #d7dfe7;
+  border-radius: 5px;
+  background: #fff;
+  color: #14243a;
+  font: 600 12px Inter, ui-sans-serif, system-ui, sans-serif;
+}
+.prime-nav-header-note {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid #dce5ed;
+  border-left: 3px solid #c91d2b;
+  border-radius: 5px;
+  background: #f7f9fb;
+  color: #43546a;
+}
+.prime-nav-header-note strong {
+  font-size: 11px;
+  color: #1c3047;
+}
+.prime-nav-header-note p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+}
+@media(max-width:620px) {
+  .prime-nav-header-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -41,7 +41,7 @@ function advisoryChecks(article) {
   const title = String(article.title || '').trim()
   const checks = [
     { name: 'Headline', ok: title.length >= 12, detail: 'A descriptive headline of at least 12 characters' },
-    { name: 'Body length', ok: body ? body.split(/\s+/u).length >= 180 : false, detail: 'At least 180 meaningful words; longer stories should add verified context, not padding' },
+    { name: 'Body length', ok: body ? body.split(/\s+/u).length >= 300 : false, detail: 'At least 300 meaningful words; longer stories should add verified context, not padding' },
     { name: 'Complete article', ok: Boolean(body) && !/\[(?:lead|main body|write|insert|verify|add source|what happens next)[^\]]*\]/i.test(body) && !/SOURCE MATERIAL — FOR VERIFICATION|FINAL HANDOFF:/i.test(body), detail: 'Replace all editorial placeholders with complete, edited copy' },
     { name: 'Summary', ok: summary.length >= 40, detail: 'A useful summary of at least 40 characters' },
     { name: 'Category', ok: Boolean(String(article.category || '').trim()), detail: 'Select the appropriate category' },

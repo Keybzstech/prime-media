@@ -1,16 +1,20 @@
 {
+  "id": "/",
   "name": "THE PRIME MEDIA",
   "short_name": "Prime Media",
+  "description": "Independent news. Informed communities.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f4f6f8",
-  "theme_color": "#c71927",
+  "background_color": "#ffffff",
+  "theme_color": "#c91520",
+  "orientation": "portrait-primary",
   "icons": [
     {
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ]
 }

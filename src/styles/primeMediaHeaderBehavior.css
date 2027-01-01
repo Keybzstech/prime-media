@@ -1,0 +1,477 @@
+/*
+ * PRIME MEDIA — configurable public header behaviour.
+ * The header shell contains the publication strip, masthead and main navigation.
+ * Dropdown panels are absolutely positioned so opening a menu never changes
+ * the header's measured height or pushes page content up and down.
+ */
+
+.site .site-header-shell {
+  position: static;
+  z-index: auto;
+  width: 100%;
+  isolation: isolate;
+}
+
+.site .site-header-shell[data-header-position="static"] {
+  position: static;
+}
+
+.site .site-header-shell[data-header-position="sticky"] {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+}
+
+.site .site-header-shell[data-header-position="fixed"] {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1000;
+  width: 100%;
+}
+
+.site .site-header-spacer {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  pointer-events: none;
+}
+
+/* Stable desktop topic controls */
+.site .nav-items[data-desktop-trigger] {
+  align-items: stretch;
+}
+
+.site .nav-items .nav-topic-menu {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  min-height: 48px;
+}
+
+.site .nav-items .nav-topic-menu > summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 14px;
+  list-style: none;
+  cursor: pointer;
+  white-space: nowrap;
+  color: #e7edf3;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: .01em;
+  user-select: none;
+  transition: background-color .16s ease, color .16s ease;
+}
+
+.site .nav-items .nav-topic-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.site .nav-items .nav-topic-menu > summary::marker {
+  content: "";
+}
+
+.site .nav-items .nav-topic-menu > summary:hover,
+.site .nav-items .nav-topic-menu:focus-within > summary {
+  background: rgba(255,255,255,.075);
+  color: #fff;
+}
+
+/* Hidden by default; panel overlays the page instead of changing header height. */
+.site .nav-items .nav-topic-panel {
+  position: absolute;
+  z-index: 1100;
+  top: 100%;
+  left: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 200px;
+  max-width: min(300px, calc(100vw - 24px));
+  max-height: min(65vh, 440px);
+  overflow-y: auto;
+  padding: 7px;
+  border: 1px solid #dce3e9;
+  border-radius: 0 0 6px 6px;
+  background: #fff;
+  box-shadow: 0 14px 28px rgba(5,20,35,.18);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: none;
+  transition:
+    opacity .16s ease,
+    visibility 0s linear .16s;
+}
+
+.site .nav-items .nav-topic-menu:focus-within > .nav-topic-panel,
+.site .nav-items .nav-topic-menu[open] > .nav-topic-panel {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.site .nav-items .nav-topic-panel a {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  color: #1b3046;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: normal;
+}
+
+.site .nav-items .nav-topic-panel a:hover,
+.site .nav-items .nav-topic-panel a:focus-visible {
+  background: #f4f6f8;
+  color: #a91420;
+}
+
+/* Click mode opens only when the native details control is activated. */
+.site .nav-items[data-desktop-trigger="click"] .nav-topic-menu[open] > .nav-topic-panel,
+.site .nav-items[data-desktop-trigger="both"] .nav-topic-menu[open] > .nav-topic-panel {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* Hover activation is limited to devices with a real hover-capable pointer. */
+@media (any-hover: hover) and (any-pointer: fine) {
+  .site .nav-items[data-desktop-trigger="hover"] .nav-topic-menu:hover > .nav-topic-panel,
+  .site .nav-items[data-desktop-trigger="both"] .nav-topic-menu:hover > .nav-topic-panel {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+    transition-delay: 0s;
+  }
+
+  .site .nav-items[data-desktop-trigger="hover"] .nav-topic-menu:hover > summary,
+  .site .nav-items[data-desktop-trigger="both"] .nav-topic-menu:hover > summary {
+    background: rgba(255,255,255,.075);
+    color: #fff;
+  }
+}
+
+/* Mobile navigation always uses native tap-to-open details controls. */
+@media (max-width: 760px) {
+  .site .mobile-sections-panel .nav-topic-menu {
+    position: relative;
+    display: block;
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .site .mobile-sections-panel .nav-topic-menu > summary {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 7px 10px;
+    border-radius: 4px;
+    color: #fff;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 850;
+    list-style: none;
+  }
+
+  .site .mobile-sections-panel .nav-topic-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .site .mobile-sections-panel .nav-topic-menu > summary::marker {
+    content: "";
+  }
+
+  .site .mobile-sections-panel .nav-topic-menu[open] > summary {
+    background: #263d56;
+  }
+
+  .site .mobile-sections-panel .nav-topic-panel {
+    position: static;
+    display: none;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    padding: 3px 0 5px 10px;
+    border: 0;
+    border-left: 2px solid var(--pm-red);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+    transition: none;
+  }
+
+  .site .mobile-sections-panel .nav-topic-menu[open] > .nav-topic-panel {
+    display: grid;
+  }
+
+  .site .mobile-sections-panel .nav-topic-panel a {
+    min-height: 36px;
+    padding: 6px 9px;
+    color: #dce6ef;
+    font-size: 11px;
+  }
+
+  .site .mobile-sections-panel .nav-topic-panel a:hover,
+  .site .mobile-sections-panel .nav-topic-panel a:focus-visible {
+    background: #b71927;
+    color: #fff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .nav-items .nav-topic-menu > summary,
+  .site .nav-items .nav-topic-panel {
+    transition: none;
+    transform: none;
+  }
+}
+
+.site .skip-link:focus { z-index: 1201; }
+
+/*
+ * PRIME MEDIA UPDATE 05.3 — pointer-event hover support.
+ * React marks the topic currently under a real mouse/pen pointer. This avoids
+ * relying only on the primary-pointer media query, which can be false on
+ * touchscreen laptops and hybrid Windows devices.
+ */
+.site .nav-items[data-desktop-trigger="hover"] .nav-topic-menu[data-hover-open="true"] > .nav-topic-panel,
+.site .nav-items[data-desktop-trigger="both"] .nav-topic-menu[data-hover-open="true"] > .nav-topic-panel {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.site .nav-items[data-desktop-trigger="hover"] .nav-topic-menu[data-hover-open="true"] > summary,
+.site .nav-items[data-desktop-trigger="both"] .nav-topic-menu[data-hover-open="true"] > summary {
+  background: rgba(255,255,255,.075);
+  color: #fff;
+}
+
+/* Click mode must not be accidentally activated by a stale hover state. */
+.site .nav-items[data-desktop-trigger="click"] .nav-topic-menu[data-hover-open="true"]:not([open]) > .nav-topic-panel {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/*
+ * At laptop/tablet desktop widths the legacy nav used overflow-x:auto.
+ * That creates a clipping scroll container for absolutely-positioned menus.
+ * Wrap the links instead so the dropdown can render outside the nav row.
+ */
+@media (min-width: 761px) and (max-width: 1200px) {
+  .site .nav-items[data-desktop-trigger] {
+    display: flex;
+    flex-wrap: wrap;
+    overflow: visible;
+    overflow-x: visible;
+    overflow-y: visible;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .site .nav-items[data-desktop-trigger] .nav-topic-menu {
+    flex: 0 0 auto;
+  }
+}
+
+/* Click mode stays click-only for pointer users while retaining keyboard focus access. */
+@supports selector(:has(:focus-visible)) {
+  .site .nav-items[data-desktop-trigger="click"] .nav-topic-menu:not([open]):not(:has(:focus-visible)) > .nav-topic-panel {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: none;
+  }
+}
+
+
+
+/* Main publication categories are clean text labels: no arrow or chevron. */
+.site .nav-items .nav-category-menu > summary {
+  gap: 0;
+}
+
+/* Category menus are always hover-driven on desktop, even if optional topic
+   menus are configured for click. The panel remains inside the hovered details. */
+.site .nav-items .nav-category-menu[data-hover-open="true"] > .nav-topic-panel {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.site .nav-items .nav-category-menu[data-hover-open="true"] > summary {
+  background: rgba(255,255,255,.075);
+  color: #fff;
+}
+
+.site .nav-items .nav-topic-panel-heading {
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid #e8edf1;
+  color: #a91420;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .09em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.site .mobile-sections-panel .nav-topic-panel-heading {
+  color: #f3aab1;
+  border-bottom-color: rgba(255,255,255,.14);
+}
+
+.site .mobile-sections-panel .nav-category-menu > summary {
+  justify-content: flex-start;
+}
+
+
+/*
+ * PRIME MEDIA — reliable text-only category hover menus.
+ * The submenu is a child of the hovered details element, so moving the pointer
+ * from the category label into the panel never creates a hover gap. CSS :hover
+ * is the primary trigger; React pointer state is a fallback for hybrid devices.
+ */
+@media (min-width: 761px) {
+  .site .nav-items .nav-category-menu {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .site .nav-items .nav-category-menu > .nav-topic-panel {
+    top: calc(100% - 1px);
+    left: 0;
+    z-index: 1200;
+    display: grid;
+    gap: 3px;
+    min-width: 232px;
+    max-width: min(320px, calc(100vw - 24px));
+    max-height: min(70vh, 480px);
+    overflow-y: auto;
+    padding: 9px;
+    border: 1px solid #dce3e9;
+    border-top: 3px solid #c91c2c;
+    border-radius: 0 0 10px 10px;
+    background: #fff;
+    box-shadow: 0 16px 34px rgba(5, 20, 35, .22);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(5px);
+    transition:
+      opacity .14s ease,
+      transform .14s ease,
+      visibility 0s linear .14s;
+  }
+
+  .site .nav-items .nav-category-menu:hover > .nav-topic-panel,
+  .site .nav-items .nav-category-menu:focus-within > .nav-topic-panel,
+  .site .nav-items .nav-category-menu[data-hover-open="true"] > .nav-topic-panel {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+    transition-delay: 0s;
+  }
+
+  .site .nav-items .nav-category-menu > summary {
+    min-height: 48px;
+    padding-inline: 14px;
+    border-bottom: 3px solid transparent;
+    transition:
+      background-color .14s ease,
+      color .14s ease,
+      border-color .14s ease;
+  }
+
+  .site .nav-items .nav-category-menu:hover > summary,
+  .site .nav-items .nav-category-menu:focus-within > summary,
+  .site .nav-items .nav-category-menu[data-hover-open="true"] > summary {
+    background: rgba(255, 255, 255, .09);
+    border-bottom-color: #c91c2c;
+    color: #fff;
+  }
+
+  .site .nav-items .nav-category-menu .nav-topic-panel-heading {
+    padding: 8px 11px 9px;
+    border-bottom: 1px solid #e8edf1;
+    color: #a91420;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: .11em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+
+  .site .nav-items .nav-category-menu .nav-topic-panel a {
+    min-height: 40px;
+    padding: 9px 11px;
+    border-radius: 6px;
+    color: #1b3046;
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.35;
+    transition: background-color .12s ease, color .12s ease, padding-left .12s ease;
+  }
+
+  .site .nav-items .nav-category-menu .nav-topic-panel a:hover,
+  .site .nav-items .nav-category-menu .nav-topic-panel a:focus-visible {
+    padding-left: 15px;
+    background: #f5f7f9;
+    color: #a91420;
+  }
+}
+
+/* Keep touch layouts tap-to-open and avoid desktop hover rules on phones. */
+@media (max-width: 760px) {
+  .site .mobile-sections-panel .nav-category-menu > .nav-topic-panel {
+    position: static;
+    display: none;
+    min-width: 0;
+    max-width: none;
+    max-height: none;
+    padding: 3px 0 5px 10px;
+    border: 0;
+    border-left: 2px solid var(--pm-red, #c91c2c);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: none;
+    transition: none;
+  }
+
+  .site .mobile-sections-panel .nav-category-menu[open] > .nav-topic-panel {
+    display: grid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .nav-items .nav-category-menu > summary,
+  .site .nav-items .nav-category-menu > .nav-topic-panel,
+  .site .nav-items .nav-category-menu .nav-topic-panel a {
+    transition: none;
+    transform: none;
+  }
+}

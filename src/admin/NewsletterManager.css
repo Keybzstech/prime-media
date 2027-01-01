@@ -1,0 +1,49 @@
+.admin-newsletter-workspace { display: grid; gap: 18px; min-width: 0; }
+.admin-newsletter-message { margin: 0; padding: 12px 14px; border-radius: 8px; font-size: 13px; }
+.admin-newsletter-message.is-success { color: #23623b; background: #eff8f1; }
+.admin-newsletter-message.is-error { color: #9e1d29; background: #fff0f0; }
+.admin-newsletter-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
+.admin-newsletter-stat { display: grid; gap: 8px; padding: 17px; border: 1px solid #e3e8ed; border-radius: 10px; background: #fff; }
+.admin-newsletter-stat span { color: #68798a; font-size: 11px; font-weight: 750; }
+.admin-newsletter-stat strong { color: #172b40; font-size: 27px; line-height: 1; font-variant-numeric: tabular-nums; }
+.admin-newsletter-panel { min-width: 0; padding: 21px; }
+.admin-newsletter-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 17px; }
+.admin-newsletter-panel-heading h3 { margin: 0 0 5px; color: #172b40; font-size: 17px; }
+.admin-newsletter-panel-heading p { margin: 0; color: #718092; font-size: 12px; line-height: 1.5; }
+.admin-newsletter-draft-form { display: grid; gap: 14px; }
+.admin-newsletter-draft-form label { display: grid; gap: 7px; color: #344a60; font-size: 12px; font-weight: 800; }
+.admin-newsletter-draft-form textarea { resize: vertical; min-height: 180px; line-height: 1.6; }
+.admin-newsletter-form-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.admin-newsletter-form-footer small { max-width: 58ch; color: #788797; font-size: 11px; line-height: 1.5; }
+.admin-newsletter-campaigns { display: grid; }
+.admin-newsletter-campaign { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 14px 0; border-top: 1px solid #edf0f3; }
+.admin-newsletter-campaign:first-child { border-top: 0; }
+.admin-newsletter-campaign-copy { display: grid; gap: 5px; min-width: 0; }
+.admin-newsletter-campaign-copy strong { color: #1d344a; font-size: 13px; }
+.admin-newsletter-campaign-copy > span { color: #657689; font-size: 11px; }
+.admin-newsletter-campaign-copy small { color: #8994a0; font-size: 10px; }
+.admin-newsletter-campaign-copy .admin-newsletter-error { color: #a51f2c; }
+.admin-newsletter-campaign-actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.admin-newsletter-status { display: inline-flex; align-items: center; padding: 4px 7px; border-radius: 4px; background: #eef1f4; color: #596b7c; font-size: 9px; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
+.admin-newsletter-status.is-active, .admin-newsletter-status.is-sent { background: #eaf7ed; color: #267342; }
+.admin-newsletter-status.is-pending, .admin-newsletter-status.is-draft { background: #fff4e8; color: #97551b; }
+.admin-newsletter-status.is-unsubscribed, .admin-newsletter-status.is-failed, .admin-newsletter-status.is-cancelled { background: #fff0f0; color: #a51f2c; }
+.admin-newsletter-empty { margin: 0; padding: 18px 0; color: #7b8997; font-size: 12px; }
+.admin-newsletter-filters { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+.admin-newsletter-filters button { padding: 7px 11px; border: 1px solid #dfe5eb; border-radius: 5px; background: #fff; color: #53677b; cursor: pointer; font-size: 10px; font-weight: 850; }
+.admin-newsletter-filters button.is-active { border-color: #c91f32; background: #fff1f1; color: #a7192a; }
+.admin-newsletter-table-wrap { width: 100%; overflow-x: auto; }
+.admin-newsletter-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 11px; }
+.admin-newsletter-table th { padding: 10px 9px; background: #f7f8fa; color: #5c6d7e; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; }
+.admin-newsletter-table td { padding: 11px 9px; border-top: 1px solid #edf0f3; color: #344a60; white-space: nowrap; }
+.admin-newsletter-setup { padding: 16px 18px; border: 1px solid #f0d7c7; border-left: 4px solid #e87524; border-radius: 8px; background: #fff8f2; }
+.admin-newsletter-setup strong { color: #7f3f19; font-size: 12px; }
+.admin-newsletter-setup p { margin: 7px 0; color: #7d6a5d; font-size: 11px; line-height: 1.55; }
+.admin-newsletter-setup code { color: #9c3d22; font-size: 10px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .admin-newsletter-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .admin-newsletter-panel { padding: 15px; }
+  .admin-newsletter-panel-heading, .admin-newsletter-campaign { align-items: flex-start; flex-direction: column; }
+  .admin-newsletter-campaign-actions { width: 100%; justify-content: space-between; }
+  .admin-newsletter-form-footer { align-items: stretch; flex-direction: column; }
+}

@@ -1,0 +1,179 @@
+/* Reader activity rankings: counts are sourced from live public engagement rows. */
+.site .reader-trending-panel {
+  display: grid;
+  gap: 11px;
+  margin: 0 0 17px;
+  padding: 12px 14px;
+  border: 1px solid #e3e9ee;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.site .reader-trending-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.site .reader-trending-heading .section-kicker {
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 950;
+  letter-spacing: .12em;
+}
+
+.site .reader-trending-heading h2 {
+  margin: 3px 0 2px;
+  color: #172c42;
+  font: 800 18px/1.2 Georgia, 'Times New Roman', serif;
+}
+
+.site .reader-trending-heading p {
+  margin: 0;
+  color: #778594;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.site .reader-trending-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(190px, .8fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.site .reader-trending-featured {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.site .reader-trending-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid #e6ebef;
+  border-radius: 7px;
+  background: #fbfcfd;
+  text-decoration: none;
+  transition: border-color .12s ease, box-shadow .12s ease;
+}
+
+.site .reader-trending-card:hover {
+  border-color: #cbd6df;
+  box-shadow: 0 4px 12px rgba(16, 36, 56, .06);
+}
+
+.site .reader-trending-image {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.site .reader-trending-category {
+  color: #a91423;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.site .reader-trending-card > strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #263b50;
+  font: 750 11px/1.35 Georgia, 'Times New Roman', serif;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.site .reader-trending-card > small {
+  margin-top: auto;
+  color: #82909d;
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.site .reader-most-discussed {
+  min-width: 0;
+  padding: 8px 10px;
+  border-left: 1px solid #e7ebef;
+  background: #f8fafb;
+}
+
+.site .reader-most-discussed h3 {
+  margin: 0 0 5px;
+  color: #263d53;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.site .reader-most-discussed ol {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: most-discussed;
+}
+
+.site .reader-most-discussed li {
+  counter-increment: most-discussed;
+  border-top: 1px solid #e6ebef;
+}
+
+.site .reader-most-discussed li:first-child { border-top: 0; }
+
+.site .reader-most-discussed a {
+  display: grid;
+  gap: 3px;
+  padding: 6px 0;
+  text-decoration: none;
+}
+
+.site .reader-most-discussed a > span {
+  color: #a91423;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.site .reader-most-discussed a > strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #344a60;
+  font-size: 10px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.site .reader-most-discussed a > small {
+  color: #87929d;
+  font-size: 9px;
+}
+
+@media (max-width: 760px) {
+  .site .reader-trending-panel { padding: 10px; }
+  .site .reader-trending-layout { grid-template-columns: 1fr; }
+  .site .reader-most-discussed {
+    border-top: 1px solid #e7ebef;
+    border-left: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .site .reader-trending-featured { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .site .reader-trending-card.is-lead { grid-column: 1 / -1; }
+  .site .reader-trending-card.is-lead .reader-trending-image { aspect-ratio: 16 / 7; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .reader-trending-card { transition: none; }
+}

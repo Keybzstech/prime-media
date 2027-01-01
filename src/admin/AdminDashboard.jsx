@@ -1,13 +1,18 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { resolvePublicByline } from '../lib/publicIdentity.mjs'
+import { safeVideoEmbedUrl } from '../lib/safeVideoEmbed.mjs'
 import AdvertisingManager from './AdvertisingManager'
 import RichTextEditor from '../components/RichTextEditor'
 import EditorialWorkflow from './EditorialWorkflow'
 import PrimeStageOverview from './PrimeStageOverview'
 import PrimeTaskDesk from './PrimeTaskDesk'
 import StaffPermissions from './StaffPermissions'
+import AdvertisingRevenueManager from './AdvertisingRevenueManager.jsx'
+import NewsletterManager from './NewsletterManager.jsx'
+import PublicSiteNavigationSettings from './PublicSiteNavigationSettings.jsx'
 import StaffInvitationManager from './StaffInvitationManager.jsx'
+import '../styles/primeMediaDesignTokens.css'
 import './AdminDashboard.css'
 import './PrimeAdminDesign.css'
 import PrimeMediaLibrary from './PrimeMediaLibrary.jsx'
@@ -58,7 +63,9 @@ const NAV_GROUPS = [
     items: [
       ['media', 'Media library', '▧'],
       ['historical-images', 'Historical image recovery', '▣'],
-      ['ads', 'Advertising', '▣']
+      ['ads', 'Advertising', '▣'],
+      ['revenue', 'Revenue & advertisers', '¤'],
+      ['newsletter', 'Newsletter & audience', '✉']
     ]
   },
   {
@@ -66,7 +73,7 @@ const NAV_GROUPS = [
     items: [
       ['users', 'Staff & users', '♙'],
       ['staff-permissions', 'Staff permissions', '▤'],
-      ['settings', 'Settings', '⚙']
+      ['settings', 'Website settings', '⚙']
     ]
   }
 ]
@@ -875,7 +882,8 @@ export default function AdminDashboard() {
 
   // Part 43 — Load settings when the Administrator opens Settings.
   useEffect(() => {
-    if (!session?.user?.id || role !== 'admin' || view !== 'settings') return
+    if (role !== 'admin' || view !== 'settings') return
+    if (!session?.user?.id) return
     let active = true
     const load = async () => {
       setBreakingAnimationLoading(true)
@@ -1193,20 +1201,18 @@ export default function AdminDashboard() {
     setLoading(true)
 
     const tasks = [
-      ['articles', loadArticles],
-      ['comments', loadComments],
-      ['ads', loadAds],
-      ['likes', loadLikes]
+      ['articles', loadArticles]
     ]
 
+    // Comment moderation, advertising and reader records follow the live
+    // Supabase administrator-only row-level security boundary.
     if (isAdmin) {
+      tasks.push(['comments', loadComments])
       tasks.push(['staff profiles', loadProfiles])
+      tasks.push(['ads', loadAds])
+      tasks.push(['likes', loadLikes])
       tasks.push(['readership analytics', loadAnalytics])
       tasks.push(['reader engagement', loadReaderEngagement])
-    }
-
-    // Article performance RPC is administrator-only. Avoid unauthorized calls for staff.
-    if (isAdmin) {
       tasks.push(['article performance', () => loadArticlePerformance('all')])
     }
 
@@ -1880,6 +1886,12 @@ export default function AdminDashboard() {
     if (articleForm.hero_image_source && !httpsUrl(articleForm.hero_image_source)) {
       return notify('Use a valid HTTPS image source page.', 'error')
     }
+    const videoInput = String(articleForm.video_url ?? '').trim()
+    const safeVideo = safeVideoEmbedUrl(videoInput)
+    if (videoInput && !safeVideo) {
+      setNotice('Other embed hosts are not supported')
+      return
+    }
     const payload = {
       title: String(articleForm.title || '').trim(), slug: articleSlugPreview,
       category: articleForm.category, summary: String(articleForm.summary || '').trim(),
@@ -1890,7 +1902,7 @@ export default function AdminDashboard() {
       hero_image: String(articleForm.hero_image || '').trim() || null,
       hero_image_media_id: articleForm.hero_image_media_id || null,
       ...photoFields(String(articleForm.hero_image || '').trim() ? articleForm : emptyPhoto),
-      video_url: articleForm.video_url.trim() || null,
+      video_url: safeVideo || null,
       featured: Boolean(articleForm.featured), breaking: Boolean(articleForm.breaking),
       tags: articleForm.tags.split(',').map(tag => tag.trim()).filter(Boolean)
     }
@@ -2018,6 +2030,12 @@ export default function AdminDashboard() {
     setBusy(true)
 
     try {
+      const videoInput = String(articleForm.video_url ?? '').trim()
+      const safeVideo = safeVideoEmbedUrl(videoInput)
+      if (videoInput && !safeVideo) {
+        setNotice('Other embed hosts are not supported')
+        return
+      }
       const payload = {
         title: String(articleForm.title ?? '').trim(),
         slug: articleSlugPreview,
@@ -2031,7 +2049,7 @@ export default function AdminDashboard() {
         hero_image: String(articleForm.hero_image ?? '').trim() || null,
         hero_image_media_id: articleForm.hero_image_media_id || null,
         ...photoFields(String(articleForm.hero_image ?? '').trim() ? articleForm : emptyPhoto),
-        video_url: articleForm.video_url.trim() || null,
+        video_url: safeVideo || null,
         featured: Boolean(articleForm.featured),
         breaking: Boolean(articleForm.breaking),
         tags: articleForm.tags
@@ -2712,7 +2730,7 @@ export default function AdminDashboard() {
   const navGroups = NAV_GROUPS.map(group => ({
     ...group,
     items: group.items.filter(([id]) =>
-      (!['users', 'settings', 'automation'].includes(id) || isAdmin) &&
+      (!['users', 'settings', 'automation', 'comments', 'ads', 'newsletter', 'revenue'].includes(id) || isAdmin) &&
       (id !== 'staff-permissions' || canManageStaffPermissions) &&
       (id !== 'editorial' || canReviewArticles) &&
       (id !== 'revisions' || canReviewArticles) &&
@@ -3000,7 +3018,10 @@ export default function AdminDashboard() {
             </div>
 
 
-            {canViewAllTasks && <PrimeStageOverview />}
+            {canViewAllTasks && <PrimeStageOverview onInspect={{
+              canOpen: (destination) => navGroups.some(group => group.items.some(([id]) => id === destination)),
+              open: destination => setView(destination)
+            }} />}
             <div className="admin-stats-grid admin-overview-stats admin-workflow-stats">
               <StatCard
                 icon="▤"
@@ -4351,14 +4372,14 @@ export default function AdminDashboard() {
         )}
 
         {/* COMMENTS */}
-        {view === 'comments' && (
+        {view === 'comments' && isAdmin && (
           <section className="admin-content">
 
             <div className="admin-section-heading admin-page-heading">
               <div>
                 <p className="admin-eyebrow">COMMUNITY WORKSPACE</p>
                 <h2>Comments and replies</h2>
-                <p>Moderate top-level comments and threaded replies.</p>
+                <p>Comment moderation is restricted to Admin accounts by the current Supabase row-level security policies.</p>
               </div>
 
               <button
@@ -4502,7 +4523,7 @@ export default function AdminDashboard() {
         
 
 {/* ADVERTISING */}
-{view === 'ads' && (
+{view === 'ads' && isAdmin && (
   <section className="admin-content">
     <AdvertisingManager />
   </section>
@@ -4617,7 +4638,7 @@ export default function AdminDashboard() {
               <div>
                 <p className="admin-eyebrow">THE PRIME MEDIA · ADMINISTRATION</p>
                 <h2>Settings</h2>
-                <p>Manage how stories are presented, how news is collected, and who can access the newsroom.</p>
+                <p>Administrator settings access. Manage how stories are presented, how news is collected, and who can access the newsroom.</p>
               </div>
             </div>
 
@@ -4633,6 +4654,7 @@ export default function AdminDashboard() {
             >
               {[
                 { key: 'animation', title: 'Breaking News', detail: 'Animation and alert effects', icon: '⚡' },
+                { key: 'navigation', title: 'Header & Footer', detail: 'Website navigation and public footer', icon: '⌂' },
                 { key: 'staff', title: 'Staff Permissions', detail: 'Roles and newsroom access', icon: '♙' }
               ].map(item => {
                 const selected = settingsTab === item.key
@@ -4799,6 +4821,11 @@ export default function AdminDashboard() {
               </div>
             )}
 
+            {settingsTab === 'navigation' && (
+              <div id="admin-settings-panel-navigation" role="tabpanel" aria-labelledby="admin-settings-tab-navigation">
+                <PublicSiteNavigationSettings isAdmin={isAdmin} />
+              </div>
+            )}
             {settingsTab === 'staff' && (
               <div id="admin-settings-panel-staff" role="tabpanel" aria-labelledby="admin-settings-tab-staff">
                 <StaffPermissions currentUserId={session.user.id} canManage={isAdmin} isAdmin={isAdmin} />
@@ -4807,6 +4834,32 @@ export default function AdminDashboard() {
           </section>
         )}
 
+
+        {view === 'revenue' && isAdmin && (
+          <section className="admin-content">
+            <div className="admin-section-heading admin-page-heading">
+              <div>
+                <p className="admin-eyebrow">COMMERCIAL OPERATIONS</p>
+                <h2>Revenue & advertisers</h2>
+                <p>Manage advertiser records, commercial bookings, verified receipts and sponsored-story disclosures.</p>
+              </div>
+            </div>
+            <AdvertisingRevenueManager />
+          </section>
+        )}
+
+        {view === 'newsletter' && isAdmin && (
+          <section className="admin-content">
+            <div className="admin-section-heading admin-page-heading">
+              <div>
+                <p className="admin-eyebrow">READER RELATIONSHIPS</p>
+                <h2>Newsletter & audience</h2>
+                <p>Manage confirmed subscriptions, reader preferences and newsletter campaigns.</p>
+              </div>
+            </div>
+            <NewsletterManager currentUserId={session?.user?.id} />
+          </section>
+        )}
 
         {/* GRANULAR STAFF PERMISSIONS — Admin or explicitly delegated Subadmin */}
         {view === 'staff-permissions' && canManageStaffPermissions && (

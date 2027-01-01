@@ -1,0 +1,61 @@
+.prime-breaking-alert {
+  position: relative; isolation: isolate; display: flex; align-items: center;
+  gap: 14px; overflow: hidden; padding: 10px 18px;
+  background: linear-gradient(110deg, #6e0810, #b31220 48%, #850b19);
+  color: #fff; border-bottom: 3px solid #f7c454;
+  box-shadow: 0 3px 14px rgba(114, 10, 20, 0.2);
+}
+.prime-breaking-alert::after {
+  content: ''; position: absolute; pointer-events: none; inset: 0;
+  background: linear-gradient(100deg, transparent 35%, rgba(255,255,255,.14) 48%, transparent 62%);
+  transform: translateX(-120%); animation: prime-alert-sheen 9s ease-in-out infinite;
+}
+.prime-breaking-label {
+  z-index: 1; flex: 0 0 auto; display: inline-flex; align-items: center;
+  gap: 7px; background: #fff; color: #a00a19; padding: 7px 11px;
+  font-size: .76rem; font-weight: 900; letter-spacing: .06em; border-radius: 4px;
+  white-space: nowrap;
+}
+.prime-breaking-pulse { width: 9px; height: 9px; border-radius: 50%; background: #e11d48;
+  box-shadow: 0 0 0 0 rgba(225,29,72,.65); animation: prime-alert-pulse var(--prime-pulse-duration, 2s) ease-out infinite; }
+.prime-breaking-ticker { position: relative; z-index: 1; flex: 1; min-width: 0;
+  overflow: hidden; white-space: nowrap; }
+.prime-breaking-story { display: inline-block; color: #fff; font-size: .98rem;
+  font-weight: 700; text-decoration: none; border: 0; background: transparent;
+  padding: 6px 12px; cursor: pointer; white-space: nowrap;
+  animation: prime-alert-scroll var(--prime-ticker-duration, 17s) linear infinite; }
+.prime-breaking-story:hover, .prime-breaking-story:focus-visible {
+  text-decoration: underline; animation-play-state: paused; outline-offset: -2px;
+}
+.prime-breaking-live { z-index: 1; flex-shrink: 0; display: flex;
+  align-items: center; gap: 6px; border: 1px solid #ffd98c; border-radius: 4px;
+  padding: 5px 8px; color: #ffe8af; font-size: .75rem; font-weight: 900; }
+.prime-breaking-spark { font-size: 1.15rem; animation: prime-alert-glow var(--prime-pulse-duration, 2s) ease-in-out infinite; }
+/* Admin-controlled styles and visitor accessibility preferences */
+.prime-breaking-static::after, .prime-breaking-static .prime-breaking-pulse,
+.prime-breaking-static .prime-breaking-story, .prime-breaking-static .prime-breaking-spark,
+.prime-breaking-still .prime-breaking-story, .prime-breaking-sparks-off .prime-breaking-spark {
+  animation: none !important;
+}
+.prime-breaking-still .prime-breaking-story { white-space: normal; }
+.prime-breaking-still .prime-breaking-ticker { white-space: normal; }
+.prime-breaking-sparks-off .prime-breaking-spark { display: none; }
+.prime-breaking-static .prime-breaking-label { box-shadow: none; }
+.prime-breaking-flash { animation: prime-alert-flash var(--prime-pulse-duration, 2s) ease-in-out infinite; }
+.prime-breaking-glow { animation: prime-alert-halo var(--prime-pulse-duration, 2s) ease-in-out infinite; }
+.prime-breaking-glow .prime-breaking-label { box-shadow: 0 0 12px 2px rgba(255,215,106,.8); }
+.prime-breaking-pulse .prime-breaking-label { box-shadow: 0 0 0 2px rgba(255,255,255,.16); }
+@keyframes prime-alert-flash { 50% { background-color: #ee2738; } }
+@keyframes prime-alert-halo { 0%,100% {box-shadow:inset 0 0 0 rgba(255,193,59,0), 0 2px 6px rgba(114,10,20,.15);} 50% { box-shadow:inset 0 0 40px rgba(255,193,59,.45), 0 0 26px rgba(255,193,59,.9); } }
+@keyframes prime-alert-pulse { 70% { box-shadow: 0 0 0 8px rgba(225,29,72,0); } 100% { box-shadow: 0 0 0 0 rgba(225,29,72,0); } }
+@keyframes prime-alert-sheen { 0%,72% {transform: translateX(-120%);} 100% {transform: translateX(120%);} }
+@keyframes prime-alert-scroll { 0% { transform: translateX(100vw); } 100% { transform: translateX(-110%); } }
+@keyframes prime-alert-glow { 50% {opacity:.55; transform:scale(.85);} }
+@media (max-width: 620px) { .prime-breaking-alert {gap: 8px;padding:8px;}
+  .prime-breaking-label {padding:7px;font-size:.63rem;} .prime-breaking-story {font-size:.83rem;}
+  .prime-breaking-live {font-size:.65rem;padding:4px;} }
+@media (prefers-reduced-motion: reduce) {
+  .prime-breaking-alert, .prime-breaking-alert::after,.prime-breaking-pulse,.prime-breaking-story,.prime-breaking-spark { animation: none !important; }
+  .prime-breaking-story { white-space: normal; }
+  .prime-breaking-ticker { white-space: normal; }
+}

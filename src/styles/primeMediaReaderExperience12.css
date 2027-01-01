@@ -1,0 +1,225 @@
+/* Prime Media Reader Experience 12: accessible long-form reading and print. */
+
+.site .article-reader-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 8px 0 12px;
+  color: #526174;
+  font: 600 11px/1.3 Inter, 'Segoe UI', Arial, sans-serif;
+}
+
+.site .article-reader-controls .reader-controls-label {
+  margin-right: 2px;
+  color: #64748b;
+}
+
+.site .article-reader-controls button {
+  min-width: 34px;
+  min-height: 33px;
+  padding: 6px 9px;
+  border: 1px solid #dce3e9;
+  border-radius: 4px;
+  background: #fff;
+  color: #24384d;
+  font: 700 12px/1 Inter, 'Segoe UI', Arial, sans-serif;
+  cursor: pointer;
+}
+
+.site .article-reader-controls button:hover:not(:disabled),
+.site .article-reader-controls button:focus-visible {
+  border-color: var(--pm-red, #bd1e2d);
+  color: var(--pm-red-dark, #941522);
+}
+
+.site .article-reader-controls button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+
+.site .article-reader-controls output {
+  min-width: 34px;
+  color: #475569;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.site .article-reader-controls .reader-print-button,
+.site .article-reader-controls .reader-reset-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 10px;
+}
+
+.site .article-table-of-contents {
+  max-width: 69ch;
+  margin: 20px auto 24px;
+  border: 1px solid #e2e8ee;
+  border-left: 3px solid var(--pm-red, #bd1e2d);
+  border-radius: 5px;
+  background: #f8fafc;
+  color: #24384d;
+}
+
+.site .article-table-of-contents > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 10px 14px;
+  color: #172c42;
+  font: 700 13px/1.4 Inter, 'Segoe UI', Arial, sans-serif;
+  cursor: pointer;
+  list-style: none;
+}
+
+.site .article-table-of-contents > summary::-webkit-details-marker { display: none; }
+.site .article-table-of-contents > summary::after {
+  content: '＋';
+  margin-left: auto;
+  color: var(--pm-red-dark, #941522);
+  font-size: 17px;
+}
+.site .article-table-of-contents[open] > summary::after { content: '−'; }
+.site .article-table-of-contents > summary small {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.site .article-table-of-contents nav { padding: 0 16px 13px; }
+.site .article-table-of-contents ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 19px;
+}
+.site .article-table-of-contents li {
+  padding-left: 2px;
+  color: #8b1b28;
+  font: 400 12px/1.5 Inter, 'Segoe UI', Arial, sans-serif;
+}
+.site .article-table-of-contents li.toc-subsection { margin-left: 13px; }
+.site .article-table-of-contents a {
+  color: #34485d;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.site .article-table-of-contents a:hover,
+.site .article-table-of-contents a:focus-visible {
+  color: var(--pm-red-dark, #941522);
+  text-decoration: underline;
+}
+
+.site .article-reader .article-body {
+  font-size: var(--pm-reader-font-size, 18px);
+  transition: font-size .12s ease;
+}
+
+.site .article-reader .article-body [id^="article-section-"] {
+  scroll-margin-top: 92px;
+}
+
+.site .article-skip-to-text {
+  display: inline-block;
+  margin: 7px 0 0;
+  color: #8f1420;
+  font: 700 11px/1.4 Inter, 'Segoe UI', Arial, sans-serif;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.site .article-reader :focus-visible {
+  outline: 3px solid #d84b57;
+  outline-offset: 3px;
+}
+
+@media (max-width: 620px) {
+  .site .article-reader-controls {
+    gap: 6px;
+    padding: 8px 0;
+  }
+  .site .article-reader-controls .reader-controls-label { flex-basis: 100%; }
+  .site .article-reader-controls .reader-print-button { margin-left: auto; }
+  .site .article-table-of-contents { margin: 17px 0 21px; }
+  .site .article-reader .article-body { font-size: var(--pm-reader-font-size, 18px); line-height: 1.82; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .article-reader .article-body { transition: none; }
+}
+
+@media print {
+  @page { margin: 16mm 17mm; }
+  html, body { background: #fff !important; color: #111 !important; }
+  .site .skip-link,
+  .site .publication-strip,
+  .site .masthead,
+  .site .navigation,
+  .site .prime-breaking-alert,
+  .site .sidebar,
+  .site .footer,
+  .site .article-reading-progress,
+  .site .article-breadcrumbs,
+  .site .article-tools,
+  .site .article-reader-controls,
+  .site .article-table-of-contents,
+  .site .article-skip-to-text,
+  .site .related-stories,
+  .site .reader-engagement,
+  .site .article-navigation,
+  .site .news-advertisement,
+  .site .news-advertisement-overlay,
+  .site .private-reader-chat,
+  .site .notice { display: none !important; }
+  .site .page-layout,
+  .site .reading-layout {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .site .main-content,
+  .site .article-reader {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .site .article-heading-copy h1 {
+    max-width: none !important;
+    color: #111 !important;
+    font-size: 27pt !important;
+    line-height: 1.12 !important;
+  }
+  .site .article-meta { color: #444 !important; }
+  .site .article-hero-figure { max-width: 100% !important; break-inside: avoid; }
+  .site .article-reader .article-hero-figure .hero-image {
+    max-height: 145mm !important;
+    object-fit: contain !important;
+    border-radius: 0 !important;
+  }
+  .site .article-reader .article-body {
+    max-width: none !important;
+    margin: 12mm 0 0 !important;
+    color: #111 !important;
+    font-size: 11pt !important;
+    line-height: 1.58 !important;
+  }
+  .site .article-reader .article-body p { orphans: 3; widows: 3; }
+  .site .article-reader .article-body h2,
+  .site .article-reader .article-body h3 { break-after: avoid; color: #111 !important; }
+  .site a { color: #111 !important; text-decoration: none !important; }
+}

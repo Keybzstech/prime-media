@@ -1,22 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 
 const groups = [
   ['Acquisition', [['discovered', 'Discovered']]],
-  ['Research', [['research_pending', 'Pending'], ['research_ready', 'Evidence ready'], ['research_held', 'Held']]],
-  ['AI preparation', [['preparation_queued', 'Queued'], ['preparation_retry', 'Retry'], ['preparation_held', 'Held'], ['drafted', 'Drafts prepared']]],
-  ['Qwen jobs', [['qwen_queued', 'Queued'], ['qwen_processing', 'Processing'], ['qwen_failed', 'Failed']]],
+  ['Research', [['research_pending', 'Pending'], ['research_ready', 'Evidence ready'], ['research_waiting', 'Awaiting evidence'], ['research_held', 'Held']]],
+  ['AI preparation', [['preparation_queued', 'Queued'], ['preparation_eligible', 'Eligible for preparation'], ['preparation_retry', 'Retry'], ['preparation_held', 'Held'], ['drafted', 'Drafts prepared']]],
+  ['Qwen jobs', [['qwen_queued', 'Queued'], ['qwen_processing', 'Processing'], ['qwen_failed', 'Failed'], ['recorded_failures', 'Recorded failures']]],
   ['Editorial', [['awaiting_review', 'Awaiting review'], ['approved_unconverted', 'Approved, not converted'], ['rejected', 'Rejected']]],
-  ['Website', [['linked', 'Linked queue items'], ['website_drafts', 'Website drafts'], ['website_review', 'Website review'], ['website_approved', 'Website approved'], ['scheduled', 'Scheduled'], ['published', 'Published']]]
+  ['Website', [['linked', 'Linked queue items'], ['website_drafts', 'Website drafts'], ['website_review', 'Website review'], ['website_approved', 'Website approved'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['older_than_72_hours', 'Older than 72 hours']]]
 ]
 
-export default function PrimeStageOverview() {
+export default function PrimeStageOverview({ onInspect = {} }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [updated, setUpdated] = useState(null)
+  const inFlight = useRef(false)
 
   async function refresh() {
+    if (inFlight.current) return
+    inFlight.current = true
     setLoading(true)
     setError('')
     try {
@@ -28,11 +31,23 @@ export default function PrimeStageOverview() {
       setError(err?.message || 'Could not load newsroom stage counts.')
       setData(null)
     } finally {
+      inFlight.current = false
       setLoading(false)
     }
   }
 
-  useEffect(() => { refresh() }, [])
+  useEffect(() => {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    refreshWhenVisible()
+    const timer = window.setInterval(refreshWhenVisible, 60000)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [])
 
   return (
     <section className="admin-panel prime-stage-panel">
@@ -48,6 +63,10 @@ export default function PrimeStageOverview() {
       </div>
 
       {error && <p className="admin-alert admin-alert-error" role="alert">Stage data unavailable: {error}</p>}
+
+      {typeof onInspect.canOpen === 'function' && onInspect.canOpen('research') && (
+        <button className="admin-button" type="button" onClick={() => onInspect.open?.('research')}>Inspect research queue</button>
+      )}
 
       <div className="prime-stage-grid">
         {groups.map(([title, fields]) => (

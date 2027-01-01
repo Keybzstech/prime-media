@@ -1,0 +1,32 @@
+.prime-sponsored-disclosure {
+  display: grid;
+  gap: 5px;
+  margin: 13px 0 15px;
+  padding: 12px 14px;
+  border: 1px solid #ead7c7;
+  border-left: 4px solid #df7628;
+  border-radius: 6px;
+  background: #fff8f1;
+  color: #554638;
+}
+.prime-sponsored-disclosure-label {
+  color: #a54d19;
+  font-size: 9px;
+  font-weight: 950;
+  letter-spacing: .1em;
+}
+.prime-sponsored-disclosure p {
+  margin: 0;
+  color: #483a30;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.5;
+}
+.prime-sponsored-disclosure small {
+  color: #79695d;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.prime-sponsored-disclosure small strong { color: #4c392b; }
+
+.prime-ad-revenue-status.is-part-paid-overdue { background: #fff0f0; color: #a51f2c; }

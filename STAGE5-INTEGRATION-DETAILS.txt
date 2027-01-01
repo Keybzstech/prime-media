@@ -1,0 +1,170 @@
+PRIME MEDIA INTEGRATION DETAILS
+
+===== STAGE 5: src\admin\AdminDashboard.jsx =====
+
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4:import { resolvePublicByline } from '../lib/publicIdentity.mjs'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:5:import AdvertisingManager from './AdvertisingManager'
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:6:import NewsletterManager from './NewsletterManager.jsx'
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:7:import AdvertisingRevenueManager from './AdvertisingRevenueManager.jsx'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:8:import RichTextEditor from '../components/RichTextEditor'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:9:import EditorialWorkflow from './EditorialWorkflow'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:10:import PrimeStageOverview from './PrimeStageOverview'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:11:import PrimeTaskDesk from './PrimeTaskDesk'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:12:import StaffPermissions from './StaffPermissions'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:13:import StaffInvitationManager from './StaffInvitationManager.jsx'
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:14:import PublicSiteNavigationSettings from './PublicSiteNavigationSettings.jsx'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:15:import './AdminDashboard.css'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:16:import './PrimeAdminDesign.css'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:17:import './NewsroomLogin.css'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:18:import PrimeMediaLibrary from './PrimeMediaLibrary.jsx'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:19:import PrimeFeaturedPhoto from './PrimeFeaturedPhoto.jsx'
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:20:import ArticleGalleryEditor from './ArticleGalleryEditor.jsx'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:21:import {galleryValidation} from '../lib/articleGallery.mjs'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:22:const VERIFIED_GALLERY_ENABLED = import.meta.env.VITE_ENABLE_VERIFIED_GALLERY === 'true'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:23:import {emptyPhoto,photoFields,httpsUrl} from './PrimeFeaturedPhoto.mjs'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:24:import { readArticleFile, readBulkArticleArchive } from './bulkArticleImport.mjs'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:25:import { ARTICLE_CATEGORIES, normalizeArticleRecord } from '../lib/primeCategories.mjs'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:27:import { safeVideoEmbedUrl } from '../lib/safeVideoEmbed.mjs'
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:28:
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:29:const NewsAutomationManager = lazy(() => import('./NewsAutomationManager.jsx'))
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:30:const PrivateChatInbox = lazy(() => import('./PrivateChatInbox.jsx'))
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:31:const HistoricalImageRecovery = lazy(() => import('./HistoricalImageRecovery.jsx'))
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:32:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:33:const DEFAULT_BREAKING_ANIMATION = {
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:34:  animation_enabled: true,
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:44:const CATEGORIES = ARTICLE_CATEGORIES
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:45:
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:46:const NAV_GROUPS = [
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:47:  { label: 'DAILY NEWSROOM', items: [
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:48:    ['overview', 'Overview', '¦'], ['articles', 'Articles', '?'],
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:49:    ['editorial', 'Review & publish', '?'], ['revisions', 'Published revisions', '?'],
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:50:    ['assignments', 'Assignments', '?'], ['automation', 'AI newsroom', '?']
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:51:  ] },
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2754:  }
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2755:
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2756:  const navGroups = NAV_GROUPS.map(group => ({
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2757:    ...group,
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2758:    items: group.items.filter(([id]) =>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2759:      (!['users', 'settings', 'automation', 'comments', 'ads', 'newsletter', 'revenue'].includes(id) || isAdmin) &&
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2760:      (id !== 'staff-permissions' || canManageStaffPermissions) &&
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:2761:      (id !== 'editorial' || canReviewArticles) &&
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3926:                  <PrimeFeaturedPhoto key={editingId || "new"} id={editingId} form={articleForm}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3927:                    setForm={setArticleForm} setPreview={setImagePreview} disabled={busy} />
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3928:                  {galleryAvailable && !editingRevisionId && <ArticleGalleryEditor form={articleForm} setForm={setArticleForm} 
+disabled={busy} />}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3929:                </section>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3930:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3931:                <label>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3932:                  Tags: topics, people and locations (comma-separated)
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:3933:                  <input
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4536:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4537:{/* ADVERTISING */}
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4538:{view === 'ads' && isAdmin && (
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4539:  <section className="admin-content">
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4540:    <AdvertisingManager />
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4541:  </section>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4542:)}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4543:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4544:        {/* NEWSLETTER & AUDIENCE GROWTH — ADMIN ONLY */}
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4545:        {view === 'newsletter' && isAdmin && (
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4546:          <section className="admin-content">
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4547:            <NewsletterManager currentUserId={session?.user?.id} />
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4548:          </section>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4549:        )}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4550:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4551:        {/* ADVERTISING REVENUE & SPONSORED STORIES — ADMIN ONLY */}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4552:        {view === 'revenue' && isAdmin && (
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4553:          <section className="admin-content">
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4554:            <AdvertisingRevenueManager />
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4555:          </section>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4556:        )}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4557:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4558:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4559:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4861:            {settingsTab === 'navigation' && (
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4862:              <div id="admin-settings-panel-navigation" role="tabpanel" aria-labelledby="admin-settings-tab-navigation">
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4863:                <PublicSiteNavigationSettings isAdmin={isAdmin} currentUserId={session.user.id} />
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4864:              </div>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4865:            )}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4866:
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4867:            {settingsTab === 'staff' && (
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\AdminDashboard.jsx:4868:              <div id="admin-settings-panel-staff" role="tabpanel" aria-labelledby="admin-settings-tab-staff">
+
+
+
+
+===== GITHUB: src\admin\AdminDashboard.jsx =====
+
+  src\admin\AdminDashboard.jsx:18:import { isAnonymousSession, isUnreadForStaff } from '../lib/privateChat.mjs'
+  src\admin\AdminDashboard.jsx:19:
+> src\admin\AdminDashboard.jsx:20:const NewsAutomationManager = lazy(() => import('./NewsAutomationManager.jsx'))
+  src\admin\AdminDashboard.jsx:21:const PrivateChatInbox = lazy(() => import('./PrivateChatInbox.jsx'))
+  src\admin\AdminDashboard.jsx:22:const HistoricalImageRecovery = lazy(() => import('./HistoricalImageRecovery.jsx'))
+  src\admin\AdminDashboard.jsx:23:
+  src\admin\AdminDashboard.jsx:24:const DEFAULT_BREAKING_ANIMATION = {
+  src\admin\AdminDashboard.jsx:25:  animation_enabled: true,
+  src\admin\AdminDashboard.jsx:35:const CATEGORIES = ARTICLE_CATEGORIES
+  src\admin\AdminDashboard.jsx:36:
+> src\admin\AdminDashboard.jsx:37:const NAV_GROUPS = [
+  src\admin\AdminDashboard.jsx:38:  {
+  src\admin\AdminDashboard.jsx:39:    label: 'NEWSROOM',
+  src\admin\AdminDashboard.jsx:40:    items: [
+  src\admin\AdminDashboard.jsx:41:      ['overview', 'Overview', '?'],
+  src\admin\AdminDashboard.jsx:42:      ['articles', 'Articles', '?'],
+  src\admin\AdminDashboard.jsx:2710:  }
+  src\admin\AdminDashboard.jsx:2711:
+> src\admin\AdminDashboard.jsx:2712:  const navGroups = NAV_GROUPS.map(group => ({
+  src\admin\AdminDashboard.jsx:2713:    ...group,
+  src\admin\AdminDashboard.jsx:2714:    items: group.items.filter(([id]) =>
+  src\admin\AdminDashboard.jsx:2715:      (!['users', 'settings', 'automation'].includes(id) || isAdmin) &&
+  src\admin\AdminDashboard.jsx:2716:      (id !== 'staff-permissions' || canManageStaffPermissions) &&
+  src\admin\AdminDashboard.jsx:2717:      (id !== 'editorial' || canReviewArticles) &&
+  src\admin\AdminDashboard.jsx:4503:
+  src\admin\AdminDashboard.jsx:4504:{/* ADVERTISING */}
+> src\admin\AdminDashboard.jsx:4505:{view === 'ads' && (
+  src\admin\AdminDashboard.jsx:4506:  <section className="admin-content">
+  src\admin\AdminDashboard.jsx:4507:    <AdvertisingManager />
+  src\admin\AdminDashboard.jsx:4508:  </section>
+  src\admin\AdminDashboard.jsx:4509:)}
+  src\admin\AdminDashboard.jsx:4510:
+
+
+
+
+===== STAGE 5: src\admin\NewsAutomationManager.jsx =====
+
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:381:  const [operationsRefreshMode, setOperationsRefreshMode] = useState('connecting')
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:382:  const [workspaceTab, setWorkspaceTab] = useState('simple')
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:383:  const intelligence = useMemo(() => workspaceTab === 'simple' ? new Map() : analyzeStories(queue), [queue, workspaceTab])
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:384:  const intelligenceSummary = useMemo(() => {
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:385:    const pairMap = new Map()
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:386:    const groupMap = new Map()
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:387:    let storiesInGroups = 0
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:388:    for (const [id, meta] of intelligence) {
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2371:        </nav>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2372:        <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: '#eff6ff', fontSize: 13 }}>
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2373:          <strong>{workspaceTab === 'simple' ? 'Draft & Editing Desk' : workspaceTab === 'inbox' ? 'Inbox' : workspaceTab === 
+'intake' ? 'Manual Article Intake' : workspaceTab === 'bot' ? 'Qwen Editor' : 'Sources'}</strong>
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2374:          {' · '}{workspaceTab === 'simple' ? 'Open a private editorial draft.' : workspaceTab === 'inbox' ? 'Fetch and triage 
+stories. Filter the queue and open an editor.' :
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2375:            workspaceTab === 'intake' ? 'Submit a source URL or permitted full text directly to the private Supabase queue.' :
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2376:            workspaceTab === 'bot' ? 'Open a story to write, polish, and save with Qwen.' :
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2377:            'Manage approved sources and automation settings safely.'}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2378:        </div>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2379:        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2527:          <button type="submit" className="admin-button admin-primary" disabled={saving}>{saving ? 'Saving…' : 'Save automation 
+preferences'}</button>
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2528:        </form>}
+> C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2529:                {workspaceTab === 'simple' && <PrimeSimpleEditingDesk
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2530:          queue={queue} media={queueMedia} total={queueTotal} page={queuePage}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2531:          stage={queueStatusFilter} search={queueSearch} loading={queueLoading} error={queueError}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2532:          busy={Boolean(manualSavingId || preparingId || reviewBusyId || convertingId || fetching || saving || 
+autoBatch.running)}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2533:          editorId={manualEditorId} manualDrafts={manualDrafts} feedback={draftFeedback}
+  C:\Users\Coordination\Desktop\PrimeMedia-Stage-5\src\admin\NewsAutomationManager.jsx:2534:          onStage={setQueueStatusFilter} onSearch={setQueueSearch} onPage={setQueuePage}
+
+
+
+
+===== GITHUB: src\admin\NewsAutomationManager.jsx =====
+

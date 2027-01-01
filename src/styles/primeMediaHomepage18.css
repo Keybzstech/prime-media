@@ -1,0 +1,263 @@
+/* Prime Media Homepage Experience 18 — contributor discovery and editorial picks. */
+.site .article-author-link,
+.site .news-card-byline a,
+.site .featured-byline a {
+  color: #8f1420;
+  font-weight: 700;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.site .article-author-link:hover,
+.site .article-author-link:focus-visible,
+.site .news-card-byline a:hover,
+.site .news-card-byline a:focus-visible,
+.site .featured-byline a:hover,
+.site .featured-byline a:focus-visible {
+  color: #b71927;
+  text-decoration: underline;
+}
+
+.site .featured-byline {
+  margin: 5px 0 8px;
+  color: #687687;
+  font-size: 12px;
+}
+
+.site .news-card-byline {
+  margin: 0;
+  color: #7b8793;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.site .public-search-results {
+  margin: 10px 0 14px;
+  color: #5f6e7d;
+  font-size: 12px;
+}
+
+.site .author-profile-card {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0 22px;
+  padding: 20px;
+  border: 1px solid #e2e7ec;
+  border-top: 3px solid #b71927;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(16, 36, 56, .055);
+}
+
+.site .author-profile-mark,
+.site .homepage-contributor-initials {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #10243a;
+  color: #fff;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+}
+
+.site .author-profile-mark {
+  width: 68px;
+  height: 68px;
+  font-size: 22px;
+}
+
+.site .author-profile-copy { min-width: 0; }
+.site .author-profile-kicker {
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.site .author-profile-copy h1 {
+  margin: 4px 0 5px;
+  color: #14283d;
+  font: 700 clamp(22px, 2.4vw, 32px)/1.12 Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+}
+
+.site .author-profile-copy p {
+  margin: 0 0 4px;
+  color: #536273;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.site .author-profile-copy small {
+  color: #788493;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.site .author-profile-back {
+  align-self: center;
+  color: #a91423;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site .author-profile-back:hover,
+.site .author-profile-back:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.site .sidebar-editor-picks {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid #e3e7eb;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.site .sidebar-editor-picks > h3 {
+  margin: 0 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #b71927;
+  color: #172a3e;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .06em;
+}
+
+.site .sidebar-editor-pick {
+  display: grid;
+  gap: 4px;
+  padding: 9px 0;
+  border-bottom: 1px solid #edf0f2;
+  color: #172a3e;
+  text-decoration: none;
+}
+
+.site .sidebar-editor-pick:last-child { border-bottom: 0; }
+.site .sidebar-editor-pick span {
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.site .sidebar-editor-pick strong {
+  font: 700 14px/1.3 Georgia, 'Times New Roman', serif;
+}
+.site .sidebar-editor-pick:hover strong,
+.site .sidebar-editor-pick:focus-visible strong {
+  color: #a91423;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.site .homepage-contributors {
+  width: min(calc(100% - 56px), 1480px);
+  margin: 30px auto 0;
+  padding: 20px;
+  border: 1px solid #e2e7ec;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.site .homepage-contributors .homepage-section-heading {
+  margin-bottom: 14px;
+}
+.site .homepage-contributors .homepage-section-heading h2 {
+  margin: 0;
+  color: #14283d;
+  font: 700 22px/1.2 Georgia, 'Times New Roman', serif;
+}
+.site .homepage-contributors .homepage-section-heading p {
+  margin: 5px 0 0;
+  color: #687687;
+  font-size: 12px;
+}
+
+.site .homepage-contributors-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.site .homepage-contributor-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid #edf0f2;
+  border-radius: 6px;
+  color: #172a3e;
+  text-decoration: none;
+  transition: border-color .16s ease, background .16s ease;
+}
+
+.site .homepage-contributor-card:hover,
+.site .homepage-contributor-card:focus-visible {
+  border-color: #d8a1a6;
+  background: #fffafb;
+}
+
+.site .homepage-contributor-initials {
+  width: 38px;
+  height: 38px;
+  font-size: 13px;
+}
+.site .homepage-contributor-card > span:last-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.site .homepage-contributor-card strong {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.site .homepage-contributor-card small {
+  color: #778493;
+  font-size: 10px;
+}
+
+.site :is(.author-profile-back, .article-author-link, .news-card-byline a, .featured-byline a, .sidebar-editor-pick, .homepage-contributor-card):focus-visible {
+  outline: 3px solid #d89a22;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+@media (max-width: 1020px) {
+  .site .homepage-contributors { width: calc(100% - 40px); }
+  .site .homepage-contributors-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .site .author-profile-card {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 11px;
+    padding: 14px;
+  }
+  .site .author-profile-mark { width: 48px; height: 48px; font-size: 17px; }
+  .site .author-profile-back { grid-column: 2; justify-self: start; }
+  .site .author-profile-copy h1 { font-size: 22px; }
+  .site .homepage-contributors { width: calc(100% - 28px); padding: 14px; }
+  .site .homepage-contributors-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .site .sidebar-editor-picks { margin-top: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .homepage-contributor-card { transition: none; }
+}
+
+/* Keep configurable topic dropdowns visible above the page content. */
+.site .nav-items { overflow: visible; flex-wrap: wrap; }
+.site .nav-topic-menu { flex: 0 0 auto; }
+.site .nav-topic-menu > summary { min-height: 46px; }
+@media (max-width: 1200px) and (min-width: 761px) {
+  .site .nav-items { overflow: visible; flex-wrap: wrap; }
+}

@@ -1,0 +1,348 @@
+/* Prime Media Live Newsroom — compact, responsive watch-and-read coverage. */
+.site .prime-live-coverage {
+  width: min(calc(100% - 36px), 1500px);
+  margin: 14px auto 18px;
+  padding: 14px;
+  border: 1px solid #e4e9ee;
+  border-top: 4px solid #b71927;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(16, 36, 56, .055);
+}
+
+.site .prime-live-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.site .prime-live-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 950;
+  letter-spacing: .13em;
+}
+
+.site .prime-live-kicker > span,
+.site .prime-live-now-pill > span,
+.site .article-live-coverage-badge > span {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d51f32;
+  box-shadow: 0 0 0 3px rgba(213, 31, 50, .12);
+  animation: prime-live-indicator-pulse 1.8s ease-in-out infinite;
+}
+
+.site .prime-live-heading h2 {
+  margin: 3px 0 2px;
+  color: #152b41;
+  font: 850 clamp(21px, 2.4vw, 28px)/1.12 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.025em;
+}
+
+.site .prime-live-heading p {
+  margin: 0;
+  color: #6e7d8b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.site .prime-live-now-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: #fff0f1;
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 950;
+  letter-spacing: .08em;
+}
+
+.site .prime-live-now-pill > span {
+  width: 6px;
+  height: 6px;
+}
+
+.site .prime-live-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(230px, .8fr);
+  gap: 13px;
+  align-items: stretch;
+}
+
+.site .prime-live-lead {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e4e9ee;
+  border-radius: 8px;
+  background: #fbfcfd;
+}
+
+.site .prime-live-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #101820;
+}
+
+.site .prime-live-player iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.site .prime-live-lead-image,
+.site .prime-live-image-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #e9eef2;
+}
+
+.site .prime-live-image-placeholder {
+  display: grid;
+  place-items: center;
+  color: #7b8793;
+  font-size: 11px;
+}
+
+.site .prime-live-lead-copy {
+  display: grid;
+  gap: 7px;
+  padding: 12px 14px 13px;
+}
+
+.site .prime-live-story-meta {
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.site .prime-live-lead-copy h3 {
+  max-width: 34ch;
+  margin: 0;
+  color: #182e44;
+  font: 800 clamp(19px, 2vw, 25px)/1.2 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.02em;
+}
+
+.site .prime-live-lead-copy > p {
+  max-width: 75ch;
+  margin: 0;
+  color: #596c7f;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.site .prime-live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+}
+
+.site .prime-live-primary-action,
+.site .prime-live-follow-action {
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid #b71927;
+  border-radius: 5px;
+  background: #b71927;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.site .prime-live-follow-action {
+  border-color: #dce4ea;
+  background: #fff;
+  color: #40566c;
+}
+
+.site .prime-live-follow-action[aria-pressed="true"] {
+  border-color: #cfe2d4;
+  background: #eff7f1;
+  color: #28613d;
+}
+
+.site .prime-live-updated {
+  color: #82909d;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.site .prime-live-more {
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid #e6ebef;
+  border-radius: 8px;
+  background: #f8fafb;
+}
+
+.site .prime-live-more > h3 {
+  margin: 0 0 6px;
+  color: #263d53;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.site .prime-live-more-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 0;
+  border-top: 1px solid #e4e9ee;
+}
+
+.site .prime-live-more-item:first-of-type { border-top: 0; }
+
+.site .prime-live-more-item > a {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.site .prime-live-more-image {
+  width: 76px;
+  aspect-ratio: 16 / 10;
+  border-radius: 4px;
+  object-fit: cover;
+  background: #e9eef2;
+}
+
+.site .prime-live-more-item > a > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.site .prime-live-more-item small {
+  color: #a91423;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: .04em;
+}
+
+.site .prime-live-more-item strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #30465c;
+  font: 750 11px/1.35 Georgia, 'Times New Roman', serif;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.site .prime-live-more-item em {
+  color: #87929d;
+  font-size: 8px;
+  font-style: normal;
+}
+
+.site .prime-live-more-item > button {
+  min-height: 29px;
+  padding: 5px 7px;
+  border: 1px solid #dce4ea;
+  border-radius: 4px;
+  background: #fff;
+  color: #53677b;
+  font-size: 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.site .prime-live-more-item > button[aria-pressed="true"] {
+  border-color: #cfe2d4;
+  background: #eff7f1;
+  color: #28613d;
+}
+
+.site .prime-live-participation-note {
+  margin: 10px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid #edf1f4;
+  color: #778594;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.site .article-live-coverage-badge::before { content: '●'; font-size: 8px; }
+.site .article-live-coverage-badge::after { content: 'LIVE COVERAGE'; }
+.site .article-live-coverage-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px 7px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: #fff0f1;
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 950;
+  letter-spacing: .07em;
+  vertical-align: middle;
+}
+
+.site .article-live-coverage-badge > span {
+  width: 6px;
+  height: 6px;
+}
+
+@keyframes prime-live-indicator-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .48; }
+}
+
+@media (max-width: 900px) {
+  .site .prime-live-layout { grid-template-columns: 1fr; }
+  .site .prime-live-more { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .site .prime-live-more > h3 { grid-column: 1 / -1; }
+}
+
+@media (max-width: 620px) {
+  .site .prime-live-coverage {
+    width: calc(100% - 16px);
+    margin: 10px auto 14px;
+    padding: 10px;
+    border-radius: 8px;
+  }
+  .site .prime-live-heading { gap: 8px; }
+  .site .prime-live-heading h2 { font-size: 22px; }
+  .site .prime-live-heading p { max-width: 42ch; font-size: 10px; }
+  .site .prime-live-now-pill { min-height: 25px; padding: 5px 7px; font-size: 8px; }
+  .site .prime-live-lead-copy { padding: 10px; }
+  .site .prime-live-lead-copy h3 { font-size: 19px; }
+  .site .prime-live-lead-copy > p { font-size: 11px; }
+  .site .prime-live-more { display: block; padding: 8px; }
+  .site .prime-live-more-item > a { grid-template-columns: 65px minmax(0, 1fr); }
+  .site .prime-live-more-image { width: 65px; }
+  .site .prime-live-actions > button { flex: 1 1 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .prime-live-kicker > span,
+  .site .prime-live-now-pill > span,
+  .site .article-live-coverage-badge > span { animation: none; }
+}

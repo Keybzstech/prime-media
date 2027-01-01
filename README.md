@@ -51,7 +51,7 @@ The distributed Ollama laptop worker installer, credential importer, health pref
 
 - The publisher-rights migrations are already applied in production. The obsolete draft is retained for historical reference outside the active migration directory. Compare all local and remote migration histories before any future schema deployment.
 - Do not grant any publisher permissions globally or by default.
-- Do not enable public external headline links or the public RSS wire.
+- Do not expose third-party RSS intake headlines as Prime Media stories. The public `/rss.xml` feed contains only published Prime Media article metadata.
 - Keep service-role credentials and provider secrets in Supabase/Netlify environment settings, never in source files.
 - Verify the preparation cron and due-publication cron separately. Never infer successful publication from a draft count.
 - Use `supabase/operations/PRIME_MEDIA_AUTOMATED_PUBLISHER_FINAL_VERIFY.sql` after deployment and inspect actual article rows, image objects, cron outcomes and run logs.
@@ -59,10 +59,14 @@ The distributed Ollama laptop worker installer, credential importer, health pref
 
 ## Current source-bundle verification
 
-- Automated tests: the release tests target the exact two production publisher-rights migrations; see the final release verification record for the rerun result.
-- Dependency installation, the project audit and the Vite production client build succeeded. Article prerendering was skipped because browser-safe Supabase and public-site build variables were not supplied locally. See the final release verification record for the precise scope of the checks.
-- Netlify Agent Runner: the connected account reported exhausted AI credits, so this package was prepared locally and was not deployed by the coding agent.
-- No publisher permissions were granted automatically. The two matching migrations are already applied in production; this package does not execute them again.
+- Automated tests: **508 passed, 0 failed, 0 skipped**. See `REPAIR-STATUS-2027-01-01.md`.
+- JavaScript/JSX syntax, standalone Node syntax and CSS structural checks passed.
+- `npm ci` could not complete because the npm registry returned DNS `EAI_AGAIN` errors. The Vite production build therefore could not be run in this environment.
+- No Cloudflare Pages deployment, Supabase database mutation or Edge Function deployment was performed.
+- The migration manifest intentionally retains `safe_to_push: false`: four live-version SQL sources are reconstructed and unverified, with 48 live-only and 9 local-only versions still requiring reconciliation.
+- No `.env.local`, service-role key or Edge Function secret is included in this source bundle.
+
+The remaining release gates are listed in `REPAIR-STATUS-2027-01-01.md`.
 
 
 ## Production database update — 20 December 2026
@@ -81,3 +85,12 @@ The existing `netlify.toml` is retained for compatibility and legacy preview use
 ## Migration reconciliation warning
 
 Production migration history contains versions whose original SQL sources are not present in this repository, as documented in `supabase/MIGRATION_RECONCILIATION_MANIFEST.json`. Do not replay the migration directory, run an unconditional `supabase db push`, or treat this branch as a complete production migration baseline. Recover the missing SQL from a trusted backup or prepare a separately reviewed schema baseline. The storage role-guard migration is review material until its policy effects are checked against live production.
+
+
+## Cloudflare Pages production settings
+
+- Build command: `npm run build`
+- Build output directory: `dist`
+- Canonical origin: `https://the-prime-media.pages.dev`
+- Security and cache headers are served from `public/_headers`.
+- Configure only the public browser values from `.env.example` as Pages environment variables. Never expose service-role keys or Edge Function secrets in `VITE_*` variables.

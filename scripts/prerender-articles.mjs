@@ -2,9 +2,9 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
-import { buildPublicSeo, safeJsonLd } from '../src/lib/publicSeo.mjs'
+import { buildPublicSeo, buildPublicHomeSeo, safeJsonLd } from '../src/lib/publicSeo.mjs'
 import { publicSummary } from '../src/lib/publicArticleContent.mjs'
-import { buildPublicSitemap } from '../src/lib/publicSitemap.mjs'
+import { buildPublicCatalogue } from '../src/lib/publicCatalogue.mjs'
 
 const projectRoot = process.cwd()
 const distDir = path.join(projectRoot, 'dist')
@@ -73,9 +73,43 @@ function removeHeadTag(html, tagName, attribute, value) {
   return html.replace(pattern, '')
 }
 
+function addHomeSeoHead(html, seo) {
+  let output = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(seo.title)}</title>`)
+  output = removeHeadTag(output, 'meta', 'name', 'description')
+  output = removeHeadTag(output, 'meta', 'name', 'robots')
+  output = removeHeadTag(output, 'link', 'type', 'application/rss+xml')
+  output = removeHeadTag(output, 'meta', 'property', 'og:type')
+  output = removeHeadTag(output, 'meta', 'property', 'og:site_name')
+  output = removeHeadTag(output, 'meta', 'property', 'og:title')
+  output = removeHeadTag(output, 'meta', 'property', 'og:description')
+  output = removeHeadTag(output, 'meta', 'property', 'og:url')
+  output = removeHeadTag(output, 'meta', 'property', 'og:locale')
+  output = removeHeadTag(output, 'meta', 'name', 'twitter:card')
+  output = removeHeadTag(output, 'link', 'rel', 'canonical')
+  output = removeHeadTag(output, 'script', 'id', 'prime-media-structured-data')
+  const tags = [
+    `<meta name="description" content="${escapeHtml(seo.description)}" />`,
+    '<meta name="robots" content="index,follow,max-image-preview:large" />',
+    '<meta property="og:type" content="website" />',
+    '<meta property="og:site_name" content="THE PRIME MEDIA" />',
+    '<meta property="og:locale" content="en_KE" />',
+    `<meta property="og:title" content="${escapeHtml(seo.title)}" />`,
+    `<meta property="og:description" content="${escapeHtml(seo.description)}" />`,
+    `<meta property="og:url" content="${escapeHtml(seo.canonical)}" />`,
+    '<meta name="twitter:card" content="summary" />',
+    '<link rel="alternate" type="application/rss+xml" title="THE PRIME MEDIA RSS" href="/rss.xml" />',
+    `<meta name="twitter:title" content="${escapeHtml(seo.title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtml(seo.description)}" />`,
+    `<link rel="canonical" href="${escapeHtml(seo.canonical)}" />`,
+    `<script id="prime-media-structured-data" type="application/ld+json">${safeJsonLd(seo.structuredData)}</script>`
+  ]
+  return output.replace('</head>', `${tags.join('\\n')}\\n</head>`)
+}
+
 function addSeoHead(html, seo, article, origin) {
   let output = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(seo.title)}</title>`)
   output = removeHeadTag(output, 'meta', 'name', 'description')
+  output = removeHeadTag(output, 'meta', 'name', 'robots')
   output = removeHeadTag(output, 'meta', 'property', 'og:type')
   output = removeHeadTag(output, 'meta', 'property', 'og:site_name')
   output = removeHeadTag(output, 'meta', 'property', 'og:title')
@@ -83,18 +117,23 @@ function addSeoHead(html, seo, article, origin) {
   output = removeHeadTag(output, 'meta', 'property', 'og:url')
   output = removeHeadTag(output, 'meta', 'property', 'og:image')
   output = removeHeadTag(output, 'meta', 'property', 'og:image:alt')
+  output = removeHeadTag(output, 'meta', 'property', 'og:image:secure_url')
+  output = removeHeadTag(output, 'meta', 'property', 'og:locale')
   output = removeHeadTag(output, 'meta', 'name', 'twitter:card')
   output = removeHeadTag(output, 'meta', 'name', 'twitter:title')
   output = removeHeadTag(output, 'meta', 'name', 'twitter:description')
   output = removeHeadTag(output, 'meta', 'name', 'twitter:image')
+  output = removeHeadTag(output, 'meta', 'name', 'twitter:image:alt')
   output = removeHeadTag(output, 'link', 'rel', 'canonical')
   output = removeHeadTag(output, 'script', 'id', 'prime-media-structured-data')
 
-  const imageAlt = escapeHtml(article.hero_image_alt || article.title || 'THE PRIME MEDIA')
+  const imageAlt = escapeHtml(seo.imageAlt || article.hero_image_alt || article.title || 'THE PRIME MEDIA')
   const tags = [
     `<meta name="description" content="${escapeHtml(seo.description)}" />`,
+    '<meta name="robots" content="index,follow,max-image-preview:large" />',
     '<meta property="og:type" content="article" />',
     '<meta property="og:site_name" content="THE PRIME MEDIA" />',
+    '<meta property="og:locale" content="en_KE" />',
     `<meta property="og:title" content="${escapeHtml(seo.title)}" />`,
     `<meta property="og:description" content="${escapeHtml(seo.description)}" />`,
     `<meta property="og:url" content="${escapeHtml(seo.canonical)}" />`,
@@ -106,8 +145,10 @@ function addSeoHead(html, seo, article, origin) {
 
   if (seo.image) {
     tags.push(`<meta property="og:image" content="${escapeHtml(seo.image)}" />`)
+    tags.push(`<meta property="og:image:secure_url" content="${escapeHtml(seo.image)}" />`)
     tags.push(`<meta property="og:image:alt" content="${imageAlt}" />`)
     tags.push(`<meta name="twitter:image" content="${escapeHtml(seo.image)}" />`)
+    tags.push(`<meta name="twitter:image:alt" content="${imageAlt}" />`)
   }
 
   if (seo.published) tags.push(`<meta property="article:published_time" content="${escapeHtml(seo.published)}" />`)
@@ -126,7 +167,7 @@ async function fetchPublishedArticles() {
   const endpoint = new URL(`${supabaseUrl}/rest/v1/articles`)
   endpoint.searchParams.set(
     'select',
-    'id,title,slug,summary,category,author_name,author,hero_image,featured_image,hero_image_alt,tags,published_at,created_at,updated_at'
+    'id,title,slug,summary,category,author_name,author,hero_image,featured_image,hero_image_alt,tags,published_at,created_at,updated_at,status,is_public,seo_title,seo_description'
   )
   endpoint.searchParams.set('status', 'eq.published')
   endpoint.searchParams.set('is_public', 'eq.true')
@@ -203,10 +244,21 @@ async function main() {
     return
   }
 
-  const baseHtml = await fs.readFile(indexPath, 'utf8')
+  const sourceHtml = await fs.readFile(indexPath, 'utf8')
+  const homeSeo = buildPublicHomeSeo(origin)
+  const baseHtml = addHomeSeoHead(sourceHtml, homeSeo)
+  await fs.writeFile(indexPath, baseHtml, 'utf8')
   const articles = await fetchPublishedArticles()
-  await fs.writeFile(path.join(distDir, 'sitemap.xml'), buildPublicSitemap(articles, origin), 'utf8')
-  console.log(`[prerender] Wrote sitemap.xml with the homepage and ${articles.length} public article record(s).`)
+  const catalogueRows = articles.map(row => ({
+    ...row,
+    status: row.status || 'published',
+    is_public: row.is_public !== false
+  }))
+  const catalogueFiles = buildPublicCatalogue(catalogueRows, origin)
+  for (const [filename, content] of Object.entries(catalogueFiles)) {
+    await fs.writeFile(path.join(distDir, filename), content, 'utf8')
+  }
+  console.log(`[prerender] Wrote sitemap, news sitemap, RSS and robots catalogue for ${articles.length} public article record(s).`)
   if (!articles.length) {
     // An empty published article catalogue is valid before publication.
     console.warn('[prerender] No public published articles found; no article pages generated.')

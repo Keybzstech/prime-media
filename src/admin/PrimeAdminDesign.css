@@ -1,5 +1,7 @@
 /* PRIME MEDIA 2.0 — unified newsroom workspace design. */
 .admin-shell {
+  --ad-purple:var(--pm-brand-red);
+  --ad-purple-dark:var(--pm-brand-red-dark);
   --ad-bg:#f2f4f6; --ad-white:#fff; --ad-ink:#12243a; --ad-muted:#718093;
   --ad-line:#dfe5eb; --ad-purple:#c91d2b; --ad-purple-dark:#a91420;
   --ad-shadow:0 8px 26px rgba(8,26,45,.055);
@@ -106,3 +108,13 @@
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Light newsroom header: retain readable contrast for identity and account details. */
+.admin-shell .admin-topbar {
+  background: #fff;
+  color: #12243a;
+}
+.admin-shell .admin-topbar-brand-name { color: #12243a; }
+.admin-shell .admin-website-link { color: #334155; }
+.admin-shell .admin-user-details small { color: #475569; }
