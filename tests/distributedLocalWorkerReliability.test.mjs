@@ -58,3 +58,18 @@ test('worker installation copies its startup script into the durable per-user di
   assert.match(installer, /Copy-Item \$StartSource \(Join-Path \$InstallDir 'Start-PrimeMediaLocalWorker\.ps1'\)/)
   assert.match(task, /Join-Path \$InstallDir 'Start-PrimeMediaLocalWorker\.ps1'/)
 })
+
+test('Windows worker installer adds a five-minute watchdog and wakes after sleep', async () => {
+  const task = await read('../scripts/local-ai/Install-PrimeMediaWorkerTask.ps1')
+  const watchdog = await read('../scripts/local-ai/Watch-PrimeMediaLocalWorker.ps1')
+  const installer = await read('../scripts/local-ai/Install-PrimeMediaLocalQwen.ps1')
+  const registration = await read('../scripts/local-ai/Register-PrimeMediaLocalWorker.ps1')
+  assert.match(task, /RepetitionInterval \(New-TimeSpan -Minutes 5\)/)
+  assert.match(task, /-WakeToRun/)
+  assert.match(task, /PrimeMedia-Local-Qwen-Worker-Watchdog/)
+  assert.match(task, /Start-ScheduledTask -TaskName \$TaskName/)
+  assert.match(watchdog, /Win32_Process/)
+  assert.match(watchdog, /prime-media-local-worker\.mjs/)
+  assert.match(installer, /Copy-Item \$WatchdogSource/)
+  assert.match(registration, /Install-PrimeMediaWorkerTask\.ps1/)
+})

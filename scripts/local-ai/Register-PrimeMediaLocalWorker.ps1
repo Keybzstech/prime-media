@@ -51,4 +51,10 @@ if ($DeleteCopy -match '^(?i)y$') {
   Remove-Item -LiteralPath $CredentialFile -Force
   Write-Host 'Downloaded credential copy deleted.' -ForegroundColor Green
 }
-Write-Host 'Next: run Start-PrimeMediaLocalWorker.ps1.' -ForegroundColor Cyan
+$TaskInstaller = Join-Path $PSScriptRoot 'Install-PrimeMediaWorkerTask.ps1'
+if (Test-Path -LiteralPath $TaskInstaller) {
+  & $TaskInstaller
+} else {
+  Write-Host 'Run Install-PrimeMediaWorkerTask.ps1 to install automatic worker recovery.' -ForegroundColor Yellow
+}
+Write-Host 'The worker and five-minute watchdog are installed. Keep this Windows user signed in and the PC awake for continuous local drafting.' -ForegroundColor Cyan
