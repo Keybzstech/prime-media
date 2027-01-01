@@ -51,3 +51,11 @@ test('a valid explicit browser configuration remains supported', () => {
   assert.equal(config.ready, true)
   assert.equal(config.key, 'sb_publishable_12345678901234567890')
 })
+
+test('article prerendering uses the same validated production fallback as the browser client', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const script = await readFile(new URL('../scripts/prerender-articles.mjs', import.meta.url), 'utf8')
+  assert.match(script, /resolveSupabaseConfig\(\{ \.\.\.env, PROD: true \}\)/)
+  assert.match(script, /supabaseConfig\.ready \? supabaseConfig\.url/)
+  assert.match(script, /supabaseConfig\.ready \? supabaseConfig\.key/)
+})
