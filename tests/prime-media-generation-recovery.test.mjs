@@ -15,7 +15,7 @@ test('network and mixed-provider failures are not misclassified as article quali
  await assert.rejects(requestStructuredJson({...base,plan:[...base.plan,{provider:'openai',model:'fixture'}],env:{OLLAMA_BASE_URL:'https://fixture.example'},fetchImpl:async()=>json({done_reason:'length'})}),error=>classifyProviderFailure(error).configurationFailure===true)
 })
 test('only opt-in loopback development staging may use HTTP',()=>{
- const env={VITE_SUPABASE_URL:'http://127.0.0.1:54321',VITE_SUPABASE_PUBLISHABLE_KEY:'fixture',DEV:true,VITE_LOCAL_STAGING:'true'}
+ const env={VITE_SUPABASE_URL:'http://127.0.0.1:54321',VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_12345678901234567890',DEV:true,VITE_LOCAL_STAGING:'true'}
  assert.equal(resolveSupabaseConfig(env).ready,true)
  for(const other of [{DEV:false},{VITE_LOCAL_STAGING:'false'},{VITE_SUPABASE_URL:'http://evil.example:54321'},{VITE_SUPABASE_URL:'http://127.0.0.1:54322'}]) assert.equal(resolveSupabaseConfig({...env,...other}).ready,false)
  assert.equal(resolveSupabaseConfig({...env,DEV:false,VITE_SUPABASE_URL:'https://fixture.example'}).ready,true)

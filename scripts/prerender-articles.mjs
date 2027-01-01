@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
+import { resolveSupabaseConfig } from '../src/lib/supabaseConfig.mjs'
 import { buildPublicSeo, buildPublicHomeSeo, safeJsonLd } from '../src/lib/publicSeo.mjs'
 import { publicSummary } from '../src/lib/publicArticleContent.mjs'
 import { buildPublicCatalogue } from '../src/lib/publicCatalogue.mjs'
@@ -15,10 +16,9 @@ const env = {
 }
 
 const required = String(env.REQUIRE_ARTICLE_PRERENDER || '').toLowerCase() === 'true'
-const supabaseUrl = String(env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '')
-const publishableKey = String(
-  env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY || ''
-).trim()
+const supabaseConfig = resolveSupabaseConfig({ ...env, PROD: true })
+const supabaseUrl = supabaseConfig.ready ? supabaseConfig.url.replace(/\/$/, '') : ''
+const publishableKey = supabaseConfig.ready ? supabaseConfig.key : ''
 const siteOriginValue = String(
   env.VITE_PUBLIC_SITE_URL || env.URL || env.DEPLOY_PRIME_URL || ''
 ).trim()
