@@ -1,0 +1,2 @@
+# Keep migration source bytes stable across Windows and Unix checkouts.
+supabase/migrations/*.sql text eol=lf
