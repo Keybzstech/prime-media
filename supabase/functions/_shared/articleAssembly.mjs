@@ -65,6 +65,27 @@ export function assembleProseSections(...inputs) {
   return result.complete?result.body:''
 }
 
+// Use distinct evidence slices when they contain enough material for a section.
+// Falling back to the entire evidence brief too early makes each section repeat
+// the same facts, which the assembly and originality checks correctly reject.
+export function selectEvidenceSection(sources, partIndex, minimumWords = 70) {
+  const rows = Array.isArray(sources)
+    ? sources.filter(source => source && typeof source === 'object')
+    : []
+  const index = Math.max(0, Math.min(2, Math.trunc(Number(partIndex) || 0)))
+  const minimum = Math.max(30, Math.min(300, Math.trunc(Number(minimumWords) || 70)))
+  const selected = rows.map(source => {
+    const sentences = String(source.text || '').split(/(?<=[.!?])\s+/).filter(Boolean)
+    const groups = [[], [], []]
+    sentences.forEach((sentence, sentenceIndex) => {
+      groups[Math.min(2, Math.floor(sentenceIndex * 3 / Math.max(1, sentences.length)))].push(sentence)
+    })
+    return { ...source, text: groups[index].join(' ') }
+  }).filter(source => articleWords(source.text) >= 30)
+  const selectedWords = selected.reduce((total, source) => total + articleWords(source.text), 0)
+  return selectedWords >= minimum ? selected : rows
+}
+
 // A small model need not certify the quality of its own work. The independent
 // database publication gate remains the authority; this note is never public.
 export function privateDraftReviewNotes() {
