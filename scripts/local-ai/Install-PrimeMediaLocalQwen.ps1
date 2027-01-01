@@ -27,10 +27,13 @@ $OllamaCommand = Get-Command ollama -ErrorAction SilentlyContinue
 if (-not $OllamaCommand) { throw 'Ollama was installed. Close and reopen PowerShell, then rerun this installer.' }
 $Source = Join-Path $PSScriptRoot 'prime-media-local-worker.mjs'
 $StartSource = Join-Path $PSScriptRoot 'Start-PrimeMediaLocalWorker.ps1'
+$WatchdogSource = Join-Path $PSScriptRoot 'Watch-PrimeMediaLocalWorker.ps1'
 if (-not (Test-Path $Source)) { throw "Worker source missing: $Source" }
 if (-not (Test-Path $StartSource)) { throw "Worker startup script missing: $StartSource" }
+if (-not (Test-Path $WatchdogSource)) { throw "Worker watchdog script missing: $WatchdogSource" }
 Copy-Item $Source (Join-Path $InstallDir 'prime-media-local-worker.mjs') -Force
 Copy-Item $StartSource (Join-Path $InstallDir 'Start-PrimeMediaLocalWorker.ps1') -Force
+Copy-Item $WatchdogSource (Join-Path $InstallDir 'Watch-PrimeMediaLocalWorker.ps1') -Force
 $Config = [ordered]@{
     bridge_url = 'https://lmvvilcrnbjezzltgegz.supabase.co/functions/v1/prime-media-local-ai-bridge'
     ollama_url = 'http://127.0.0.1:11434'
