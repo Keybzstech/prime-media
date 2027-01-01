@@ -20,8 +20,9 @@ $LogonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $WatchdogTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
 $WorkerSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 2) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $WatchdogSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 
-Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $LogonTrigger -Settings $WorkerSettings -User $env:USERNAME -RunLevel Limited -Description 'Prime Media local Qwen worker; starts at user logon and restarts after transient failures.' -Force | Out-Null
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $LogonTrigger -Settings $WorkerSettings -Principal $Principal -Description 'Prime Media local Qwen worker; starts at user logon and restarts after transient failures.' -Force | Out-Null
 Register-ScheduledTask -TaskName $WatchdogTaskName -Action $WatchdogAction -Trigger @($LogonTrigger, $WatchdogTrigger) -Settings $WatchdogSettings -User $env:USERNAME -RunLevel Limited -Description 'Prime Media local Qwen worker watchdog; checks and restarts the worker every five minutes.' -Force | Out-Null
 
 Start-ScheduledTask -TaskName $TaskName
