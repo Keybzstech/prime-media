@@ -10,6 +10,9 @@ import { processManualVerificationDrafts, retainPrivateSourceContext } from '../
 
 import { rankPhotoLeads, discoverPhotoLeads, availablePhotoProviders, photoRecoveryProviders, oldestPhotoRow, cataloguePayloadError, isCatalogueOverload, PHOTO_DISCOVERY_RETRY_MS, PHOTO_NO_MATCH_RETRY_MS } from '../_shared/scheduledPhotoDiscovery.mjs'
 
+const RESEARCH_ENDPOINT_TIMEOUT_MS = 35_000
+const RESEARCH_START_MIN_REMAINING_MS = 50_000
+
 type QueueItem = {
   id: string
   title: string
@@ -1178,7 +1181,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Never interpret research candidates as independently verified facts.
     // Never block new free research on a candidate waiting for the local editor/photo desk.
     // When automatic work is already available, keep one free-only lane and suppress paid search.
-    if (!configFailure && hasRunBudget(45_000)) {
+    if (!configFailure && hasRunBudget(RESEARCH_START_MIN_REMAINING_MS)) {
       try {
         const { data: researchSources, error: researchSourcesError } = await db
           .from('newsroom_news_sources')
@@ -1275,7 +1278,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             method: 'POST',
             headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, 'Content-Type': 'application/json', 'x-newsroom-cron-secret': expected },
             body: JSON.stringify(scheduledResearchPayload(candidate.id, paid)),
-            signal: AbortSignal.timeout(30000)
+            signal: AbortSignal.timeout(RESEARCH_ENDPOINT_TIMEOUT_MS)
           }).catch(() => new Response('{}', { status: 504 }))
           const result = await response.json().catch(() => ({}))
           const ready = response.ok && result.ok === true && result.research_ready === true
