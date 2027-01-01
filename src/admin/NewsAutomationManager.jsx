@@ -42,6 +42,7 @@ const DEFAULT_EDITOR_TOOLS = {
 }
 
 const QUEUE_FIELDS = 'id,source_id,source_name,title,original_url,source_excerpt,source_full_text,source_images,photo_discovery,full_text_permission,image_permission,source_published_at,fetched_at,review_status,research_status,attribution_text,rewritten_draft,review_notes,reviewed_at,published_article_id,selected_media_id'
+const SIMPLE_QUEUE_FIELDS = 'id,source_id,source_name,title,original_url,source_excerpt,source_published_at,fetched_at,review_status,research_status,attribution_text,reviewed_at,published_article_id,selected_media_id'
 
 const TOOL_SETTINGS_KEY = 'prime-media-editor-tools-v2-no-seo'
 
@@ -353,6 +354,8 @@ function validHttpsUrl(value, label) {
 
 
 export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArticles }) {
+  const [workspace, setWorkspace] = useState('simple')
+  const [workspaceTab, setWorkspaceTab] = useState('simple')
   const [sources, setSources] = useState([])
   const [settings, setSettings] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -365,7 +368,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const [runLogError, setRunLogError] = useState('')
   const [operationsUpdatedAt, setOperationsUpdatedAt] = useState(null)
   const [operationsRefreshMode, setOperationsRefreshMode] = useState('connecting')
-  const intelligence = useMemo(() => analyzeStories(queue), [queue])
+  const intelligence = useMemo(() => workspaceTab === 'simple' ? new Map() : analyzeStories(queue), [queue, workspaceTab])
   const intelligenceSummary = useMemo(() => {
     const pairMap = new Map()
     const groupMap = new Map()
@@ -461,7 +464,6 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
   const [botBusyId, setBotBusyId] = useState(null)
   const [botResults, setBotResults] = useState({})
   const [botMode, setBotMode] = useState('manual')
-  const [workspaceTab, setWorkspaceTab] = useState('inbox')
   const [localAiModels, setLocalAiModels] = useState([])
   const [localAiChecking, setLocalAiChecking] = useState(false)
   const [localAiMessage, setLocalAiMessage] = useState('Not checked yet')
@@ -497,7 +499,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     setQueueError('')
     try {
       const base = supabase.from('newsroom_ingestion_queue')
-        .select(QUEUE_FIELDS, { count: 'exact' })
+        .select(workspace === 'simple' ? SIMPLE_QUEUE_FIELDS : QUEUE_FIELDS, { count: 'exact' })
       const { data, error, count } = await applyQueueSearch(applyQueueStage(base, stage), search, location)
         .order('fetched_at', { ascending: false }).order('id')
         .range(page * QUEUE_PAGE_SIZE, (page + 1) * QUEUE_PAGE_SIZE - 1)
@@ -1070,7 +1072,7 @@ export default function NewsAutomationManager({ onOpenWebsiteDraft, onRefreshArt
     if (resume && resumableIds.size) {
       batchLock.current = true
       try {
-        const result = await supabase.from('newsroom_ingestion_queue').select(QUEUE_FIELDS)
+        const result = await supabase.from('newsroom_ingestion_queue') .select(workspace === 'simple' ? SIMPLE_QUEUE_FIELDS : QUEUE_FIELDS)
           .in('id', [...resumableIds].slice(0, 100))
           .eq('review_status', 'pending').is('rewritten_draft', null)
         if (result.error) throw result.error

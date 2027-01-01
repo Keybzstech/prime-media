@@ -301,6 +301,8 @@ export default function PrivateReaderChat() {
 
   const hasOpenConversation = conversation?.status === 'open'
 
+  if (!supabase) return null
+
   return (
     <div className="prime-private-chat-root">
       {open && (

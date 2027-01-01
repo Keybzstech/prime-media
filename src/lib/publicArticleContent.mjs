@@ -63,6 +63,19 @@ function cleanEditorialNotes(text) {
     .replace(/\s+and the original URL is\b[^<\n]*/gi, '.')
     .replace(/\s+(?:reports this from the original article at|at)\s+https?:\/\/\S+\s*$/i, '.')
 }
+/** True only when a real editorial summary is repeated in the public body. */
+export function summaryRepeatsBody(body, summary) {
+  const safeSummary = sanitizePublicArticleBody(summary)
+  const normalizedSummary = comparableText(safeSummary)
+  const normalizedBody = comparableText(sanitizePublicArticleBody(body))
+  if (!normalizedSummary || !normalizedBody) return false
+  if (/ai-assisted report based on publisher reporting|not independently verified/i.test(normalizedSummary)) return false
+  return normalizedBody.includes(normalizedSummary)
+}
+
 export function publicSummary(value) {
-  return sanitizePublicArticleBody(value).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()
+  const withoutExecutableContent = String(value ?? '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+  return sanitizePublicArticleBody(withoutExecutableContent).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()
 }

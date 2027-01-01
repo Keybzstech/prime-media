@@ -1,0 +1,3 @@
+.public-launch { min-height: 100vh; background: #f4f2ed; color: #071a2d; }
+.public-launch a { color: #a91420; text-underline-offset: 3px; }
+.public-launch :focus-visible { outline: 3px solid #d51f2a; outline-offset: 3px; }

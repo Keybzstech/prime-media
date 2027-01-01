@@ -1,0 +1,52 @@
+/* Shared Prime Media identity tokens.
+   Public editorial pages and the private newsroom use the same brand palette,
+   spacing and focus language while retaining distinct reading/workspace layouts. */
+:root {
+  --pm-brand-navy: #071a2d;
+  --pm-brand-navy-soft: #102b46;
+  --pm-brand-red: #d51f2a;
+  --pm-brand-red-dark: #a91420;
+  --pm-brand-gold: #d8ad55;
+  --pm-brand-paper: #f4f2ed;
+  --pm-brand-surface: #ffffff;
+  --pm-brand-ink: #111c2b;
+  --pm-brand-muted: #657386;
+  --pm-brand-line: #e1e5e9;
+  --pm-brand-focus: rgba(213, 31, 42, .38);
+  --pm-brand-radius-sm: 8px;
+  --pm-brand-radius-md: 12px;
+  --pm-brand-radius-lg: 18px;
+  --pm-brand-shadow: 0 12px 34px rgba(8, 26, 45, .075);
+
+  /* Legacy public-site and article styles alias the same canonical tokens. */
+  --pm-ink: var(--pm-brand-ink);
+  --pm-navy: var(--pm-brand-navy);
+  --pm-navy-2: var(--pm-brand-navy-soft);
+  --pm-red: var(--pm-brand-red);
+  --pm-red-dark: var(--pm-brand-red-dark);
+  --pm-paper: var(--pm-brand-paper);
+  --pm-surface: var(--pm-brand-surface);
+  --pm-muted: var(--pm-brand-muted);
+  --pm-line: var(--pm-brand-line);
+  --pm-shadow: var(--pm-brand-shadow);
+  --pm-focus: var(--pm-brand-focus);
+  --news-red: var(--pm-brand-red);
+  --news-red-dark: var(--pm-brand-red-dark);
+  --news-navy: var(--pm-brand-navy);
+  --news-ink: var(--pm-brand-ink);
+  --news-muted: var(--pm-brand-muted);
+  --news-bg: var(--pm-brand-paper);
+  --news-white: var(--pm-brand-surface);
+  --news-border: var(--pm-brand-line);
+
+  /* Shared admin tokens map to the publication brand, not a separate purple theme. */
+  --ad-bg: var(--pm-brand-paper);
+  --ad-white: var(--pm-brand-surface);
+  --ad-ink: var(--pm-brand-navy);
+  --ad-muted: #718093;
+  --ad-line: var(--pm-brand-line);
+  --ad-purple: var(--pm-brand-red);
+  --ad-purple-dark: var(--pm-brand-red-dark);
+  --ad-focus: var(--pm-brand-red);
+  --ad-shadow: 0 8px 26px rgba(8, 26, 45, .055);
+}

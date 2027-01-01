@@ -270,8 +270,8 @@ async function generateArticle(row: QueueRecord, providerPlan: Array<{ provider:
   ].join(' ')
 
   const generated = await requestStructuredDraft(sourceInput, prompt, 'prime_media_unverified_article_v3', schema, providerPlan, 2400, row.id, deferLocal)
-  if (generated.content.trim().split(/\s+/).filter(Boolean).length < 120) {
-    throw new Error('The approved source text did not support a complete article of at least 120 substantive words. Do not save empty or fragmentary output; preserve source limitations for editorial review.')
+  if (generated.content.trim().split(/\s+/).filter(Boolean).length < 300) {
+    throw new Error('The approved source text did not support a complete article of at least 300 substantive words. Do not save empty or fragmentary output; preserve source limitations for editorial review.')
   }
   return generated
 }
@@ -589,9 +589,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
         }).filter((source:any) => articleWords(source.text) >= 30)
         const usableSectionEvidence = sectionEvidence.reduce((n,source)=>n+articleWords(source.text),0)>=120 ? sectionEvidence : evidenceBrief
         const sectionInput = {...articleInput,publishers:usableSectionEvidence.map((source:any)=>source.publisher),evidence:usableSectionEvidence,...(prior?{previous_article_prose:prior}:{})}
-        const section = await requestStructuredDraft(sectionInput,
+        const sectionJobKey = 'prime_media_researched_article_v13_' + record.id + '_' + part.name + '_attempt_' + attempt
+        const sectionSchemaName = 'prime_media_researched_article_v17_' + part.name + '_attempt_' + attempt
+        const section = await requestStructuredDraft({ ...sectionInput, job_key: sectionJobKey },
           articleRules+part.focus,
-          'prime_media_researched_article_v17_'+part.name+'_attempt_'+attempt,sectionSchema,providerPlan,sectionTokenBudget,record.id,true,true,lead?.headline || '')
+          sectionSchemaName,sectionSchema,providerPlan,sectionTokenBudget,record.id,true,true,lead?.headline || '')
         const body=cleanProseSection(section.content)
         if(articleWords(body)<70) return reply(origin,422,{error:'The generated article section was incomplete or contained editorial metadata. No draft was saved.'})
         if(!lead) lead=section
@@ -613,12 +615,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
         if(!partial.body) return reply(origin,422,{error:'Article prose failed section validation. No draft was saved.'})
         const extra=await requestStructuredDraft({...articleInput,previous_article_prose:partial.body},
           articleRules+'Add one final paragraph only if the reports contain material facts not already covered. Do not repeat or invent.',
-          'prime_media_researched_article_v16_supplement_attempt_'+attempt,sectionSchema,providerPlan,sectionTokenBudget,record.id,true,true,lead.headline)
+          'prime_media_researched_article_v13_supplement_attempt_'+attempt,sectionSchema,providerPlan,sectionTokenBudget,record.id,true,true,lead.headline)
         const extraBody=cleanProseSection(extra.content)
         if(articleWords(extraBody)>=70) sections.push(extraBody)
         finalContent=assembleProseSections(...sections)
       }
-      if(!finalContent || finalContent.trim().split(/\s+/).filter(Boolean).length < 180) return reply(origin,422,{error:'The bounded article sections did not reach 180 distinct original words; no draft was saved.'})
+      if(!finalContent || finalContent.trim().split(/\s+/).filter(Boolean).length < 300) return reply(origin,422,{error:'The bounded article sections did not reach 300 distinct original words; no draft was saved.'})
       return await saveAssembledCandidate(lead, finalContent, false) || reply(origin,422,{error:'Article draft failed validation.'})
     }
 

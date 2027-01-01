@@ -1,0 +1,463 @@
+/* Prime Media Homepage Experience 15 — editorial layout, image clarity and responsive cards. */
+.site .home-layout {
+  width: min(calc(100% - 56px), 1480px);
+  max-width: 1480px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
+  align-items: start;
+  gap: 26px;
+}
+
+/* Keep four latest stories balanced in two columns; expand to three only when
+   there are enough cards to fill the grid without a lonely final card. */
+@media (min-width: 1240px) {
+  .site .home-layout .article-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 20px;
+  }
+
+  .site .home-layout .article-grid:has(.news-card:nth-child(6)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1239px) {
+  .site .home-layout .article-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+.site .home-layout .news-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #e3e7eb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(16, 36, 56, .055);
+  transition: box-shadow .18s ease, transform .18s ease;
+}
+
+.site .home-layout .news-card:hover {
+  box-shadow: 0 9px 24px rgba(16, 36, 56, .10);
+  transform: translateY(-2px);
+}
+
+.site .home-layout .news-card > .news-card-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #e9edf1;
+}
+
+.site .home-layout .news-card > .image-placeholder {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 176px;
+  aspect-ratio: 16 / 9;
+  padding: 16px;
+  border: 0;
+  background: linear-gradient(145deg, #f2f4f6, #e3e8ed);
+  color: #536477;
+  font: 700 12px/1.5 Inter, 'Segoe UI', Arial, sans-serif;
+  text-align: center;
+}
+
+.site .home-layout .news-card > .image-placeholder::before {
+  content: '▧';
+  display: block;
+  margin-bottom: 7px;
+  color: #8a98a8;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.site .home-layout .news-card > .image-placeholder span {
+  max-width: 24ch;
+}
+
+.site .home-layout .news-card .card-content {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 15px 16px;
+}
+
+.site .home-layout .news-card .card-content h3 {
+  margin: 0;
+  color: #15283b;
+  font: 700 clamp(16px, 1.25vw, 19px)/1.24 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.012em;
+  overflow-wrap: anywhere;
+}
+
+.site .home-layout .news-card .card-content h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site .home-layout .news-card .card-content h3 a:hover,
+.site .home-layout .news-card .card-content h3 a:focus-visible {
+  color: #a91423;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.site .home-layout .news-card .card-content > p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: #657386;
+  font-size: 13px;
+  line-height: 1.58;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.site .home-layout .news-card .news-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-top: auto;
+  padding-top: 5px;
+  color: #788493;
+  font-size: 10px;
+}
+
+.site .home-layout .news-card .article-link {
+  margin-top: 2px;
+  color: #a91423;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.site .home-layout .news-card .article-link:hover,
+.site .home-layout .news-card .article-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* More from Prime Media: make the thumbnail and headline equally scannable. */
+.site .home-layout .right-sidebar .top-story {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+  min-width: 0;
+  padding: 10px 0;
+  border-bottom: 1px solid #edf0f2;
+  text-decoration: none;
+}
+
+.site .home-layout .right-sidebar .top-story-image,
+.site .home-layout .right-sidebar .top-story-placeholder {
+  display: block;
+  width: 92px;
+  height: 70px;
+  min-height: 70px;
+  aspect-ratio: auto;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.site .home-layout .right-sidebar .top-story-placeholder {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  background: #edf1f4;
+  color: #657386;
+  font-size: 9px;
+  text-align: center;
+}
+
+.site .home-layout .right-sidebar .top-story-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.site .home-layout .right-sidebar .top-story-copy strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #1b2d40;
+  font: 700 14px/1.3 Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.site .home-layout .right-sidebar .top-story:hover .top-story-copy strong,
+.site .home-layout .right-sidebar .top-story:focus-visible .top-story-copy strong {
+  color: #a91423;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.site .home-layout .right-sidebar .top-story-copy small {
+  color: #a91423;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+
+.site .home-layout .right-sidebar .side-box {
+  margin-top: 16px;
+  padding: 15px;
+  border: 1px solid #e4e8ed;
+  border-radius: 7px;
+  background: #fbfcfd;
+}
+
+.site .homepage-sections {
+  width: min(calc(100% - 56px), 1480px);
+  max-width: 1480px;
+  margin-inline: auto;
+  gap: 36px;
+}
+
+.site .homepage-category-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.site .homepage-category-card {
+  border-radius: 8px;
+}
+
+.site .homepage-category-image,
+.site .homepage-category-card > .homepage-category-placeholder {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.site .homepage-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #e1e5e9;
+}
+
+.site .homepage-section-heading h2 {
+  margin: 0;
+  color: #14283d;
+  font: 700 22px/1.2 Georgia, 'Times New Roman', serif;
+}
+
+.site .homepage-section-heading a {
+  color: #a91423;
+  font-size: 11px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site .homepage-section-heading a:hover,
+.site .homepage-section-heading a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.site :is(.news-card, .top-story, .homepage-category-card, .article-link, .primary-button):focus-visible {
+  outline: 3px solid #d89a22;
+  outline-offset: 3px;
+}
+
+@media (max-width: 1020px) {
+  .site .home-layout {
+    width: calc(100% - 40px);
+    grid-template-columns: minmax(0, 1fr) 270px;
+    gap: 20px;
+  }
+
+  .site .homepage-sections {
+    width: calc(100% - 40px);
+  }
+
+  .site .homepage-category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px;
+  }
+}
+
+@media (max-width: 760px) {
+  .site .home-layout {
+    display: block;
+    width: calc(100% - 28px);
+  }
+
+  .site .home-layout .article-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .site .home-layout .news-card {
+    display: grid;
+    grid-template-columns: 116px minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .site .home-layout .news-card > .news-card-image,
+  .site .home-layout .news-card > .image-placeholder {
+    grid-column: 1;
+    grid-row: 1;
+    width: 116px;
+    height: 100%;
+    min-height: 132px;
+    aspect-ratio: auto;
+  }
+
+  .site .home-layout .news-card .card-content {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 6px;
+    padding: 10px 11px 11px;
+  }
+
+  .site .home-layout .news-card .card-content h3 {
+    font-size: 15px;
+    line-height: 1.27;
+  }
+
+  .site .home-layout .news-card .card-content > p {
+    font-size: 11px;
+    line-height: 1.45;
+    -webkit-line-clamp: 2;
+  }
+
+  .site .home-layout .news-card .news-card-meta {
+    gap: 4px 8px;
+    font-size: 9px;
+  }
+
+  .site .home-layout .right-sidebar {
+    margin-top: 20px;
+  }
+
+  .site .homepage-sections {
+    width: calc(100% - 28px);
+    margin-top: 28px;
+    gap: 28px;
+  }
+
+  .site .homepage-category-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+
+  .site .homepage-section-heading h2 {
+    font-size: 19px;
+  }
+}
+
+@media (max-width: 420px) {
+  .site .home-layout,
+  .site .homepage-sections {
+    width: calc(100% - 20px);
+  }
+
+  .site .home-layout .news-card {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+
+  .site .home-layout .news-card > .news-card-image,
+  .site .home-layout .news-card > .image-placeholder {
+    width: 104px;
+    min-height: 124px;
+  }
+
+  .site .home-layout .news-card .card-content {
+    padding: 9px 10px;
+  }
+
+  .site .home-layout .news-card .card-content h3 {
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site .home-layout .news-card {
+    transition: none;
+  }
+
+  .site .home-layout .news-card:hover {
+    transform: none;
+  }
+}
+
+/* Prime Media Homepage Experience 16 — avoid orphaned category-grid columns.
+   Category desks now size their grid to the number of published stories:
+   three columns for 3+ stories, two columns for exactly 2, and one compact
+   column for a single story. The mobile layout always remains one column. */
+.site .homepage-sections .homepage-category-grid {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  align-items: stretch;
+}
+
+@media (min-width: 1021px) {
+  .site .homepage-sections .homepage-category-grid:has(> .homepage-category-card:nth-child(2):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .site .homepage-sections .homepage-category-grid:has(> .homepage-category-card:only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .site .homepage-sections .homepage-category-grid:has(> .homepage-category-card:only-child) .homepage-category-card {
+    max-width: min(100%, 680px);
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1020px) {
+  .site .homepage-sections .homepage-category-grid:has(> .homepage-category-card:only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .site .homepage-sections .homepage-category-grid:has(> .homepage-category-card:only-child) .homepage-category-card {
+    max-width: min(100%, 680px);
+  }
+}
+
+@media (max-width: 760px) {
+  .site .homepage-sections .homepage-category-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+
+/* Prime Media Homepage Experience 17 — clear, accessible test-content disclosure. */
+.site .test-content-label {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 3px;
+  padding: 3px 6px;
+  border: 1px solid #dfca82;
+  border-radius: 3px;
+  background: #fff7d9;
+  color: #59450b;
+  font: 800 9px/1.35 Inter, 'Segoe UI', Arial, sans-serif;
+  font-style: normal;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+  white-space: normal;
+}
+
+.site .article-reader .test-content-label {
+  font-size: 10px;
+  padding: 5px 8px;
+}

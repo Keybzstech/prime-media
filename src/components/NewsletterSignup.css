@@ -1,0 +1,151 @@
+.prime-newsletter-signup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, .9fr);
+  gap: 26px;
+  align-items: center;
+  margin: 24px 0 0;
+  padding: 24px clamp(16px, 3vw, 32px);
+  border: 1px solid #e6d8d3;
+  border-top: 4px solid #c91f32;
+  border-radius: 10px;
+  background: linear-gradient(120deg, #fff8f3 0%, #fff 72%);
+  color: #172b40;
+}
+.prime-newsletter-kicker {
+  color: #c91f32;
+  font-size: 10px;
+  font-weight: 950;
+  letter-spacing: .14em;
+}
+.prime-newsletter-copy h2 {
+  margin: 7px 0;
+  color: #172b40;
+  font: 800 clamp(22px, 3vw, 31px)/1.12 Georgia, 'Times New Roman', serif;
+}
+.prime-newsletter-copy p {
+  max-width: 58ch;
+  margin: 0;
+  color: #657485;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.prime-newsletter-form { display: grid; gap: 10px; min-width: 0; }
+.prime-newsletter-email-label { color: #344a60; font-size: 11px; font-weight: 850; }
+.prime-newsletter-email-row { display: flex; gap: 7px; min-width: 0; }
+.prime-newsletter-email-row input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  padding: 10px 12px;
+  border: 1px solid #d8e0e7;
+  border-radius: 5px;
+  background: #fff;
+  color: #172b40;
+  font: inherit;
+  font-size: 13px;
+}
+.prime-newsletter-email-row input:focus-visible,
+.prime-newsletter-form button:focus-visible,
+.prime-newsletter-consent input:focus-visible {
+  outline: 3px solid rgba(232,117,36,.3);
+  outline-offset: 2px;
+}
+.prime-newsletter-email-row button {
+  flex: 0 0 auto;
+  min-height: 43px;
+  padding: 9px 16px;
+  border: 1px solid #c91f32;
+  border-radius: 5px;
+  background: #c91f32;
+  color: #fff;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 900;
+}
+.prime-newsletter-email-row button:disabled { cursor: not-allowed; opacity: .55; }
+.prime-newsletter-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #657485;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.prime-newsletter-consent input { margin: 1px 0 0; accent-color: #c91f32; }
+.prime-newsletter-form > small { color: #85919d; font-size: 9px; line-height: 1.45; }
+.prime-newsletter-form > small a { color: #a7192a; text-decoration: underline; }
+.prime-newsletter-message {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.prime-newsletter-message.is-success { background: #eff8f1; color: #23623b; }
+.prime-newsletter-message.is-error { background: #fff0f0; color: #9e1d29; }
+.prime-newsletter-action-page {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  min-height: 100vh;
+  padding: 34px 18px;
+  background: #f5f6f8;
+  color: #172b40;
+}
+.prime-newsletter-action-brand {
+  color: #172b40;
+  font: 900 23px/1 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.04em;
+  text-decoration: none;
+}
+.prime-newsletter-action-card {
+  display: grid;
+  justify-items: center;
+  gap: 13px;
+  width: min(100%, 540px);
+  margin-top: 12vh;
+  padding: 34px 26px;
+  border: 1px solid #e2e7ec;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(18,39,60,.07);
+  text-align: center;
+}
+.prime-newsletter-action-mark {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #fff0e8;
+  color: #c91f32;
+  font-size: 25px;
+  font-weight: 900;
+}
+.prime-newsletter-action-mark.is-success { background: #eaf7ed; color: #267342; }
+.prime-newsletter-action-mark.is-error { background: #fff0f0; color: #a7192a; }
+.prime-newsletter-action-card h1 {
+  margin: 0;
+  font: 800 27px/1.15 Georgia, 'Times New Roman', serif;
+}
+.prime-newsletter-action-card p { margin: 0; color: #637487; font-size: 14px; line-height: 1.6; }
+.prime-newsletter-home-link {
+  display: inline-flex;
+  justify-content: center;
+  margin-top: 6px;
+  padding: 11px 16px;
+  border-radius: 5px;
+  background: #c91f32;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 850;
+  text-decoration: none;
+}
+@media (max-width: 700px) {
+  .prime-newsletter-signup { grid-template-columns: 1fr; gap: 16px; padding: 17px 14px; }
+  .prime-newsletter-copy h2 { font-size: 23px; }
+  .prime-newsletter-email-row { flex-direction: column; }
+  .prime-newsletter-email-row button { width: 100%; }
+  .prime-newsletter-action-card { margin-top: 9vh; padding: 27px 19px; }
+}

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { safeJsonLd } from '../lib/publicSeo.mjs'
+import PrimeMediaFooter from './PrimeMediaFooter.jsx'
 
 const CONTACT_EMAIL = String(import.meta.env.VITE_PUBLIC_CONTACT_EMAIL || '').trim()
 const CONTACT_PHONE = String(import.meta.env.VITE_PUBLIC_CONTACT_PHONE || '').trim()
@@ -23,6 +24,10 @@ const PAGES = {
   contact: {
     title: 'Contact THE PRIME MEDIA',
     description: 'Contact information for THE PRIME MEDIA publisher and newsroom.'
+  },
+  privacy: {
+    title: 'Privacy Policy',
+    description: 'How THE PRIME MEDIA handles reader information, newsletter consent, retention and unsubscribe requests.'
   }
 }
 
@@ -34,6 +39,7 @@ function PageLinks() {
       <a href="/editorial-standards/">Editorial standards</a>
       <a href="/corrections/">Corrections</a>
       <a href="/contact/">Contact</a>
+      <a href="/privacy/">Privacy</a>
     </nav>
   )
 }
@@ -122,6 +128,22 @@ export default function PublicInfoPage({ page }) {
               {CONTACT_EMAIL ? <p>Email: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p> : <p>Publisher contact details must be configured before this page can receive correction requests.</p>}
             </>
           )}
+          {page === 'privacy' && (
+            <>
+              <h2>Reader information</h2>
+              <p>THE PRIME MEDIA collects only the information needed to provide a requested service, respond to enquiries, protect the website and operate reader features. We do not sell reader personal information.</p>
+              <h2>Newsletter consent</h2>
+              <p>Newsletter messages are sent only after affirmative consent. Breaking-news alerts require a separate, optional consent choice. A newsletter signup is not treated as consent to unrelated marketing.</p>
+              <h2>Use and retention</h2>
+              <p>Email addresses and consent records are used to confirm subscriptions, deliver the selected publication updates, prevent abuse and honour preference changes. Access to subscriber records is restricted to authorised newsroom administrators and service processes.</p>
+              <h2>Unsubscribe and preferences</h2>
+              <p>Readers can unsubscribe using the link in each email. Where available, readers can change newsletter and breaking-alert preferences independently. A restricted suppression list may retain the minimum information needed to honour an unsubscribe request and prevent accidental re-enrolment.</p>
+              <h2>Local reading preferences</h2>
+              <p>Followed sections, saved stories and recently opened story IDs may be stored in the reader’s browser on that device. These local preferences are not sent to the newsroom as a personal profile.</p>
+              <h2>Contact</h2>
+              {CONTACT_EMAIL ? <p>For privacy enquiries, contact <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</p> : <p>Publisher contact details must be configured before a privacy enquiry email can be displayed.</p>}
+            </>
+          )}
           {page === 'contact' && (
             <>
               <p>For editorial enquiries, corrections and publication matters, contact the publisher using the details below.</p>
@@ -135,11 +157,7 @@ export default function PublicInfoPage({ page }) {
           <p className="public-info-back"><a href="/">← Return to the latest news</a></p>
         </article>
       </main>
-      <footer className="footer">
-        <h2>THE PRIME MEDIA</h2>
-        <p>Independent news. Informed communities.</p>
-        <PageLinks />
-      </footer>
+      <PrimeMediaFooter />
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { PUBLIC_CATEGORIES, normalizeArticleCategory, normalizeArticleTags } from '../lib/primeCategories.mjs'
 import { resolvePublicByline } from '../lib/publicIdentity.mjs'
+import { safeVideoEmbedUrl } from '../lib/safeVideoEmbed.mjs'
 
 export const CATEGORIES = PUBLIC_CATEGORIES
 
@@ -47,7 +48,8 @@ function normalize(row, linkedMedia = null) {
     imageCredit: row.hero_image_credit || linkedMedia?.credit || '',
     imageLicense: row.hero_image_license || linkedMedia?.licence || '',
     imageSource: row.hero_image_source || (linkedMedia ? 'Verified Prime Media Library' : ''),
-    video: row.video_url || '',
+    video: safeVideoEmbedUrl(row.video_url),
+    is_live: row.is_live === true,
     content: Array.isArray(row.body)
       ? row.body
       : typeof row.body === 'string'
@@ -69,7 +71,7 @@ export async function fetchArticles() {
   for (let from = 0; ; from += 500) {
     const { data, error } = await supabase
       .from('articles')
-      .select('id,title,slug,category,summary,author_name,hero_image,featured_image,hero_image_alt,hero_image_caption,hero_image_credit,hero_image_license,hero_image_source,video_url,body,featured,breaking,tags,published_at,created_at,updated_at')
+      .select('id,title,slug,category,summary,author_name,hero_image,featured_image,hero_image_alt,hero_image_caption,hero_image_credit,hero_image_license,video_url,seo_title,seo_description,featured,breaking,is_live,tags,published_at,created_at,updated_at')
       .eq('status', 'published').eq('is_public', true)
       .order('published_at', { ascending: false }).order('id')
       .range(from, from + 499)
@@ -97,6 +99,23 @@ export async function fetchArticles() {
   }
 
   return rows.map(row => normalize(row, mediaByArticle.get(String(row.id))))
+}
+
+/**
+ * Fetch the full body only after a reader opens a published public article.
+ * The homepage catalogue intentionally excludes long-form article content.
+ */
+export async function fetchArticleBody(articleId) {
+  const id = String(articleId ?? '').trim()
+  if (!supabase || !id) return ''
+  const { data, error } = await supabase
+    .from('articles')
+    .select('body')
+    .eq('id', id)
+    .eq('status', 'published').eq('is_public', true)
+    .maybeSingle()
+  if (error) throw error
+  return data?.body ?? ''
 }
 
 export function useLiveArticles() {

@@ -18,8 +18,9 @@ export function savedResearchView(row, source) {
   if (!primary || !clean(primary.text)) return empty
   if (!source || String(source.id) !== String(row.source_id) ||
       source.enabled !== true || source.usage_permission !== 'approved' ||
-      source.full_text_research_allowed !== true || !['partial','verified'].includes(source.rights_status) ||
-      !clean(source.rights_reference)) {
+      source.full_text_research_allowed !== true || !['partial','verified','approved'].includes(source.rights_status) ||
+      !clean(source.rights_reference) ||
+      (source.rights_expires_at != null && (!Number.isFinite(Date.parse(source.rights_expires_at)) || Date.parse(source.rights_expires_at) <= Date.now()))) {
     return { ...empty, reason: 'Saved text exists, but current publisher authorization is insufficient. Review source permissions.' }
   }
   if (!row.source_id || String(primary.source_id) !== String(row.source_id) ||
@@ -37,15 +38,29 @@ export function savedResearchView(row, source) {
   // Only a separately marked editor-review draft is offered. The source text
   // itself is never passed to the article editor or the AI readiness gate.
   const candidate = evidence.manual_editorial_context
+  const factNoteRecord = evidence.manual_fact_notes
+  const factNotes = factNoteRecord?.status === 'research_reference_only' &&
+    factNoteRecord.review_required === true && Array.isArray(factNoteRecord.notes)
+    ? factNoteRecord.notes.filter(note => typeof note === 'string' && note.trim()).slice(0, 20)
+    : null
   let pilot = null
   if (candidate?.status === 'manual_context_draft_only' &&
       candidate.review_required === true && candidate.auto_gate_unchanged === true &&
-      clean(candidate.body) && words(candidate.body) >= 300 &&
+      candidate.generation_version !== 3 &&
+      clean(candidate.body) &&
+      (words(candidate.body) >= 300 || (candidate.needs_expansion === true && candidate.screening_version === 2 && words(candidate.body) >= 180 && words(candidate.body) < 300)) &&
       clean(candidate.body) !== text && !text.includes(clean(candidate.body))) {
-    pilot = { headline: clean(candidate.headline), body: clean(candidate.body), words: words(candidate.body), category: clean(candidate.category), preparedAt: clean(candidate.prepared_at) }
+    pilot = {
+      headline: clean(candidate.headline),
+      body: clean(candidate.body),
+      words: words(candidate.body),
+      needsExpansion: candidate.needs_expansion === true || words(candidate.body) < 300,
+      category: clean(candidate.category),
+      preparedAt: clean(candidate.prepared_at)
+    }
   }
   return {
-    capture, pilot,
+    capture, pilot, factNotes,
     reason: row.research_status === 'candidate_ready'
       ? 'Recorded evidence-ready status; current permissions and evidence must still be checked by the drafting endpoint.'
       : 'Research held or pending. Use this reference for manual editing; it does not qualify the story for automated drafting or publication.'
