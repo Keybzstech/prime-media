@@ -1,7 +1,7 @@
 {
   "project_ref": "lmvvilcrnbjezzltgegz",
-  "status": "BLOCKED: 4 live-version source bodies are reconstructed, 48 live-only versions remain, and 9 local-only versions require reconciliation.",
-  "migration_count": 92,
+  "status": "BLOCKED: 4 live-version source bodies are reconstructed, 48 live-only versions remain, and 8 local-only versions require reconciliation.",
+  "migration_count": 93,
   "migrations": [
     {
       "filename": "20261126000100_private_reader_chat.sql",
@@ -459,13 +459,18 @@
       "sha256": "48ca4bec3043f723d3a5f969db32fb4c0d42171a8b7d6935c6f38ce3dbdc385c"
     },
     {
-      "filename": "20261230000100_prime_media_storage_role_guard_hardening.sql",
-      "version": "20261230000100",
+      "filename": "20270102052128_prime_media_storage_role_guard_hardening.sql",
+      "version": "20270102052128",
       "sha256": "133ca9494fb019e0fe65381bb3e15c47891ec05bbf4b27edd5a1635fe2fa5f39"
+    },
+    {
+      "filename": "20270102052434_prime_media_retire_legacy_admin_storage_policies.sql",
+      "version": "20270102052434",
+      "sha256": "5a4cbf491c5ed84ff6000292185d76b8acb1588d8365cf44d7904f0002e24f32"
     }
   ],
-  "production_applied_migration_count": 131,
-  "repository_source_migration_count": 92,
+  "production_applied_migration_count": 133,
+  "repository_source_migration_count": 93,
   "unreconciled_production_migrations": [
     {
       "version": "20261216214801",
@@ -676,7 +681,7 @@
       "name": "prime_media_article_minimum_180_words"
     }
   ],
-  "reconciliation_note": "Manifest filenames and SHA-256 checksums refreshed from the repaired source. Three new admin/newsletter/advertising migrations and one verified-gallery migration are present as source only. Four live-recorded migrations were reconstructed because their exact source bodies were absent. No database migrations were executed; production deployment remains blocked.",
+  "reconciliation_note": "Live storage image-management hardening was applied and verified as migrations 20270102052128 and 20270102052434. The former restricts all broad active-staff news-images write policies to prime_media_can_manage_images(); the latter removes legacy admin_users-only write policies that bypassed active-account validation. The superseded, unapplied 20261230000100 file was replaced. Migration reconciliation remains blocked: 48 live-only versions and four reconstructed source bodies remain; eight other local-only versions remain.",
   "repository_migrations_not_applied_in_production": [
     {
       "version": "20261212000100",
@@ -709,10 +714,6 @@
     {
       "version": "20261227000300",
       "filename": "20261227000300_prime_media_advertising_revenue_management.sql"
-    },
-    {
-      "version": "20261230000100",
-      "filename": "20261230000100_prime_media_storage_role_guard_hardening.sql"
     }
   ],
   "migration_source_recovery_search": {
@@ -720,7 +721,7 @@
     "github_path_history_checked": true,
     "recoverable_from_repository_history": 0,
     "status": "PARTIAL — four live-version sources reconstructed, but exact production bodies remain unverified",
-    "next_action": "Recover exact applied SQL for all four reconstructed versions and reconcile the 48 live-only and 9 local-only version sets before any migration command."
+    "next_action": "Recover exact applied SQL for all four reconstructed versions and reconcile the 48 live-only and 8 remaining local-only version sets before any migration push."
   },
   "unapplied_migration_schema_audit": [
     {
@@ -833,7 +834,7 @@
       "live_policy_observation": "New local-only schema source. Verify all newsroom_verified_media columns and live article RLS before deployment; not applied by this repair."
     }
   ],
-  "local_migration_count": 92,
+  "local_migration_count": 93,
   "local_only_migrations": [
     {
       "version": "20261212000100",
@@ -866,13 +867,9 @@
     {
       "version": "20261227000300",
       "filename": "20261227000300_prime_media_advertising_revenue_management.sql"
-    },
-    {
-      "version": "20261230000100",
-      "filename": "20261230000100_prime_media_storage_role_guard_hardening.sql"
     }
   ],
-  "local_only_migration_count": 9,
+  "local_only_migration_count": 8,
   "live_migrations": [
     {
       "version": "20261126000100",
@@ -1397,10 +1394,18 @@
     {
       "version": "20261228210403",
       "filename": "20261228210403_prime_media_article_minimum_180_words.sql"
+    },
+    {
+      "version": "20270102052128",
+      "filename": "20270102052128_prime_media_storage_role_guard_hardening.sql"
+    },
+    {
+      "version": "20270102052434",
+      "filename": "20270102052434_prime_media_retire_legacy_admin_storage_policies.sql"
     }
   ],
-  "live_applied_migration_count": 131,
-  "shared_migration_count": 83,
+  "live_applied_migration_count": 133,
+  "shared_migration_count": 85,
   "live_only_migrations": [
     {
       "version": "20261216214801",
