@@ -1,7 +1,7 @@
 {
   "project_ref": "lmvvilcrnbjezzltgegz",
   "status": "BLOCKED: 4 live-version source bodies are reconstructed, 48 live-only versions remain, and 8 local-only versions require reconciliation.",
-  "migration_count": 92,
+  "migration_count": 93,
   "migrations": [
     {
       "filename": "20261126000100_private_reader_chat.sql",
@@ -462,10 +462,15 @@
       "filename": "20270102052128_prime_media_storage_role_guard_hardening.sql",
       "version": "20270102052128",
       "sha256": "133ca9494fb019e0fe65381bb3e15c47891ec05bbf4b27edd5a1635fe2fa5f39"
+    },
+    {
+      "filename": "20270102052434_prime_media_retire_legacy_admin_storage_policies.sql",
+      "version": "20270102052434",
+      "sha256": ""
     }
   ],
-  "production_applied_migration_count": 132,
-  "repository_source_migration_count": 92,
+  "production_applied_migration_count": 133,
+  "repository_source_migration_count": 93,
   "unreconciled_production_migrations": [
     {
       "version": "20261216214801",
@@ -676,7 +681,7 @@
       "name": "prime_media_article_minimum_180_words"
     }
   ],
-  "reconciliation_note": "Live storage role guard hardening was applied as 20270102052128_prime_media_storage_role_guard_hardening and verified against pg_policies. The superseded, unapplied 20261230000100 source file was replaced with the exact applied version. Migration reconciliation remains blocked: 48 live-only versions and four reconstructed source bodies remain; eight other local-only versions remain.",
+  "reconciliation_note": "Live storage image-management hardening was applied and verified as migrations 20270102052128 and 20270102052434. The former restricts all broad active-staff news-images write policies to prime_media_can_manage_images(); the latter removes legacy admin_users-only write policies that bypassed active-account validation. The superseded, unapplied 20261230000100 file was replaced. Migration reconciliation remains blocked: 48 live-only versions and four reconstructed source bodies remain; eight other local-only versions remain.",
   "repository_migrations_not_applied_in_production": [
     {
       "version": "20261212000100",
@@ -829,7 +834,7 @@
       "live_policy_observation": "New local-only schema source. Verify all newsroom_verified_media columns and live article RLS before deployment; not applied by this repair."
     }
   ],
-  "local_migration_count": 92,
+  "local_migration_count": 93,
   "local_only_migrations": [
     {
       "version": "20261212000100",
@@ -1393,10 +1398,14 @@
     {
       "version": "20270102052128",
       "filename": "20270102052128_prime_media_storage_role_guard_hardening.sql"
+    },
+    {
+      "version": "20270102052434",
+      "filename": "20270102052434_prime_media_retire_legacy_admin_storage_policies.sql"
     }
   ],
-  "live_applied_migration_count": 132,
-  "shared_migration_count": 84,
+  "live_applied_migration_count": 133,
+  "shared_migration_count": 85,
   "live_only_migrations": [
     {
       "version": "20261216214801",
