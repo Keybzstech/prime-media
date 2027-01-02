@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const sql = readFileSync(new URL('../supabase/migrations/20261230000100_prime_media_storage_role_guard_hardening.sql', import.meta.url), 'utf8')
+const sql = readFileSync(new URL('../supabase/migrations/20270102052128_prime_media_storage_role_guard_hardening.sql', import.meta.url), 'utf8')
 
 test('news-images uploads require newsroom image-management permission', () => {
   assert.match(sql, /CREATE POLICY prime_active_media_insert[\s\S]*?WITH CHECK\s*\([\s\S]*?bucket_id <> 'news-images'::text[\s\S]*?public\.prime_media_can_manage_images\(\)/i)
