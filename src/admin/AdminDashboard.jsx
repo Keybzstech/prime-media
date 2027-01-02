@@ -1898,13 +1898,13 @@ export default function AdminDashboard() {
       seo_title: String(articleForm.seo_title || '').trim() || null,
       seo_description: String(articleForm.seo_description || '').trim() || null,
       body: articleForm.body,
-      author_name: articleForm.author_name.trim() || resolvePublicByline(import.meta.env.VITE_PUBLIC_BYLINE),
+      author_name: String(articleForm.author_name ?? '').trim() || resolvePublicByline(import.meta.env.VITE_PUBLIC_BYLINE),
       hero_image: String(articleForm.hero_image || '').trim() || null,
       hero_image_media_id: articleForm.hero_image_media_id || null,
       ...photoFields(String(articleForm.hero_image || '').trim() ? articleForm : emptyPhoto),
       video_url: safeVideo || null,
       featured: Boolean(articleForm.featured), breaking: Boolean(articleForm.breaking),
-      tags: articleForm.tags.split(',').map(tag => tag.trim()).filter(Boolean)
+      tags: String(articleForm.tags ?? '').split(',').map(tag => tag.trim()).filter(Boolean)
     }
     setBusy(true)
     try {
@@ -2045,14 +2045,14 @@ export default function AdminDashboard() {
         seo_description: String(articleForm.seo_description || '').trim() || null,
         body: articleForm.body,
         author_name:
-          articleForm.author_name.trim() || resolvePublicByline(import.meta.env.VITE_PUBLIC_BYLINE),
+          String(articleForm.author_name ?? '').trim() || resolvePublicByline(import.meta.env.VITE_PUBLIC_BYLINE),
         hero_image: String(articleForm.hero_image ?? '').trim() || null,
         hero_image_media_id: articleForm.hero_image_media_id || null,
         ...photoFields(String(articleForm.hero_image ?? '').trim() ? articleForm : emptyPhoto),
         video_url: safeVideo || null,
         featured: Boolean(articleForm.featured),
         breaking: Boolean(articleForm.breaking),
-        tags: articleForm.tags
+        tags: String(articleForm.tags ?? '')
           .split(',')
           .map(t => t.trim())
           .filter(Boolean)
@@ -3871,7 +3871,7 @@ export default function AdminDashboard() {
                 <label>
                   Author name
                   <input
-                    value={articleForm.author_name}
+                    value={articleForm.author_name ?? ''}
                     onChange={e => setArticleForm({ ...articleForm, author_name: e.target.value })}
                   />
                 </label>
@@ -3880,7 +3880,7 @@ export default function AdminDashboard() {
                   Video URL
                   <input
                     type="url"
-                    value={articleForm.video_url}
+                    value={articleForm.video_url ?? ''}
                     onChange={e => setArticleForm({ ...articleForm, video_url: e.target.value })}
                   />
                 </label>
@@ -3927,7 +3927,7 @@ export default function AdminDashboard() {
                 <label>
                   Tags: topics, people and locations (comma-separated)
                   <input
-                    value={articleForm.tags}
+                    value={articleForm.tags ?? ''}
                     onChange={e => setArticleForm({ ...articleForm, tags: e.target.value })}
                   />
                 </label>
@@ -3989,7 +3989,7 @@ export default function AdminDashboard() {
                         />
                       )}
                       <p style={{ color: '#64748b', fontSize: 13 }}>
-                        By {articleForm.author_name.trim() || resolvePublicByline(import.meta.env.VITE_PUBLIC_BYLINE)} · {countArticleWords(articleForm.body)} words
+                        By {String(articleForm.author_name ?? '').trim() || resolvePublicByline(import.meta.env.VITE_PUBLIC_BYLINE)} · {countArticleWords(articleForm.body)} words
                       </p>
                       <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.7 }}>
                         {articlePreviewText(articleForm.body) || 'Your article text will appear here.'}
