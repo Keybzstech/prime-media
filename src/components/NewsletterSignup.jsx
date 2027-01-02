@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { normalizeNewsletterEmail } from '../lib/newsletter.mjs'
+import { NEWSLETTER_CONSENT_VERSION, normalizeNewsletterEmail } from '../lib/newsletter.mjs'
 import './NewsletterSignup.css'
 
 export default function NewsletterSignup() {
@@ -13,6 +13,7 @@ export default function NewsletterSignup() {
 
   async function submit(event) {
     event.preventDefault()
+    if (busy) return
     const normalized = normalizeNewsletterEmail(email)
     if (!normalized) {
       setMessage('Enter a valid email address.')
@@ -38,7 +39,7 @@ export default function NewsletterSignup() {
           email: normalized,
           newsletter_consent: newsletterConsent,
           breaking_alerts_consent: breakingConsent,
-          consent_version: '2026-12-27-v1',
+          consent_version: NEWSLETTER_CONSENT_VERSION,
           source: 'public-website-footer'
         }
       })
@@ -49,8 +50,8 @@ export default function NewsletterSignup() {
       setEmail('')
       setNewsletterConsent(false)
       setBreakingConsent(false)
-    } catch (error) {
-      setMessage(error?.message || 'We could not process your signup. Please try again.')
+    } catch {
+      setMessage('We could not process your signup. Please try again.')
       setMessageType('error')
     } finally {
       setBusy(false)
@@ -64,7 +65,7 @@ export default function NewsletterSignup() {
         <h2 id="prime-newsletter-title">The news that matters, in your inbox.</h2>
         <p>Get a considered selection of important Kenyan, African and world stories. Choose whether you also want breaking-news alerts.</p>
       </div>
-      <form className="prime-newsletter-form" onSubmit={submit}>
+      <form className="prime-newsletter-form" onSubmit={submit} aria-busy={busy}>
         <label className="prime-newsletter-email-label" htmlFor="prime-newsletter-email">Email address</label>
         <div className="prime-newsletter-email-row">
           <input
@@ -76,16 +77,17 @@ export default function NewsletterSignup() {
             placeholder="you@example.com"
             value={email}
             onChange={event => setEmail(event.target.value)}
+            disabled={busy}
             required
           />
           <button type="submit" disabled={busy || !newsletterConsent}>{busy ? 'Submitting…' : 'Subscribe'}</button>
         </div>
         <label className="prime-newsletter-consent">
-          <input type="checkbox" checked={newsletterConsent} onChange={event => setNewsletterConsent(event.target.checked)} required />
+          <input type="checkbox" checked={newsletterConsent} disabled={busy} onChange={event => setNewsletterConsent(event.target.checked)} required />
           <span>I agree to receive The Prime Media newsletter. I can unsubscribe at any time.</span>
         </label>
         <label className="prime-newsletter-consent">
-          <input type="checkbox" checked={breakingConsent} onChange={event => setBreakingConsent(event.target.checked)} />
+          <input type="checkbox" checked={breakingConsent} disabled={busy} onChange={event => setBreakingConsent(event.target.checked)} />
           <span>Also send me occasional breaking-news alerts.</span>
         </label>
         {message && <p className={`prime-newsletter-message is-${messageType}`} role="status" aria-live="polite">{message}</p>}
