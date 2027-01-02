@@ -38,6 +38,7 @@ import {
   toggleFollowedCategory
 } from './lib/readerPersonalisation.mjs'
 import { buildMostDiscussedData, buildReaderTrendData } from './lib/readerTrends.mjs'
+import { statisticsAllowed, readershipIdentity, setStatisticsPreference } from './lib/readerStatistics.mjs'
 import './App.css'
 import './styles/primeMediaDesignTokens.css'
 import './styles/primeMedia2026.css'
@@ -1080,6 +1081,7 @@ function PublicSite() {
   const [articleNotFound, setArticleNotFound] = useState(false)
   const [advertisements, setAdvertisements] = useState([])
   const [overlayClosed, setOverlayClosed] = useState(false)
+  const [readerStatisticsEnabled, setReaderStatisticsEnabled] = useState(() => statisticsAllowed(getReaderPreferenceStorage()))
 
   useEffect(() => {
     const syncSavedStories = () => setSavedIds(readSavedIds(getReaderPreferenceStorage()))
@@ -1326,6 +1328,41 @@ function PublicSite() {
   const selectedHasBody = Array.isArray(selectedBase?.content)
     ? selectedBase.content.length > 0
     : Boolean(selectedBase?.content)
+
+  // Reader analytics are strictly opt-in. Identifiers are created only after consent.
+  useEffect(() => {
+    if (!selectedId || !selectedBase || isWebsiteTestArticle(selectedBase) || !readerStatisticsEnabled || !supabase) return undefined
+    const localStorage = getReaderPreferenceStorage()
+    if (!localStorage || !statisticsAllowed(localStorage)) return undefined
+
+    let identity = null
+    try {
+      identity = readershipIdentity(
+        localStorage,
+        window.sessionStorage,
+        () => window.crypto.randomUUID()
+      )
+    } catch {
+      return undefined
+    }
+    if (!identity?.visitorId || !identity?.sessionId) return undefined
+
+    let active = true
+    const recordArticleView = async () => {
+      try {
+        const { error } = await supabase.rpc('record_article_view', {
+          p_article_id: String(selectedId),
+          p_visitor_id: identity.visitorId,
+          p_session_id: identity.sessionId
+        })
+        if (error) throw error
+      } catch (error) {
+        if (active) console.warn('Reader statistics could not be recorded:', error?.message || error)
+      }
+    }
+    void recordArticleView()
+    return () => { active = false }
+  }, [selectedId, selectedBase, readerStatisticsEnabled])
 
   useEffect(() => {
     if (!selectedId || !selectedBase || selectedHasBody || hasCachedArticleBody) return undefined
@@ -1855,6 +1892,26 @@ function PublicSite() {
                 <p className="article-meta">By <a className="article-author-link" href={authorPath(selected.author)}>{selected.author}</a> · {formatPublishedDate(selected.datePublished || selected.date) || 'Publication time unavailable'} · {estimateReadingMinutes(selected)} min read</p>
               </div>
               <ArticleReaderControls articleId={selected.id} />
+
+              <div className="reader-statistics-consent">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={readerStatisticsEnabled}
+                    onChange={event => {
+                      const enabled = event.currentTarget.checked
+                      if (setStatisticsPreference(enabled, getReaderPreferenceStorage())) {
+                        setReaderStatisticsEnabled(enabled)
+                      }
+                    }}
+                    aria-describedby="reader-statistics-note"
+                  />
+                  <span>
+                    <strong>Help improve Prime Media</strong>
+                    <small id="reader-statistics-note">Allow us to count article reads using a random browser ID. This setting does not collect your name or email, and you can switch it off at any time.</small>
+                  </span>
+                </label>
+              </div>
               <details className="article-share-menu">
                 <summary>Share and save</summary>
                 <ArticleTools article={selected} />
