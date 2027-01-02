@@ -403,3 +403,12 @@
   .site .homepage-category-card:hover,
   .site .homepage-discovery-links a:hover { transform: none; }
 }
+
+/* Optional readership measurement; not a blocking consent banner. */
+.site .reader-statistics-consent { margin: 12px 0 18px; padding: 12px 14px; border: 1px solid #dce3e9; border-radius: 8px; background: #f8fafb; color: #23364b; }
+.site .reader-statistics-consent label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.site .reader-statistics-consent input { flex: 0 0 auto; width: 19px; height: 19px; margin: 3px 0 0; accent-color: #b71927; }
+.site .reader-statistics-consent input:focus-visible { outline: 2px solid #23364b; outline-offset: 3px; }
+.site .reader-statistics-consent span { display: grid; gap: 4px; min-width: 0; }
+.site .reader-statistics-consent strong { font-size: 14px; line-height: 1.4; }
+.site .reader-statistics-consent small { font-size: 12px; line-height: 1.55; color: #536477; }
