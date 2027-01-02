@@ -102,6 +102,8 @@ function SiteNavigation({
   activeCategory = 'All News',
   onSelectCategory,
   onSelectTopic,
+  onFocusSearch = () => {},
+  onOpenSavedStories = () => {},
   headerBehavior = DEFAULT_PUBLIC_SITE_NAVIGATION.headerBehavior,
   onHeaderBehaviorChange,
   topics = DEFAULT_PUBLIC_SITE_NAVIGATION.topics
@@ -286,6 +288,8 @@ function SiteNavigation({
         </details>
         <div className="nav-utility-links">
           <button type="button" onClick={() => selectCategory('All News')}>Latest news</button>
+          <button type="button" onClick={onFocusSearch}>Search</button>
+          <button type="button" onClick={onOpenSavedStories}>Saved stories</button>
           <a href="/edition/">Daily ePaper</a>
           <a href="/about/">About</a>
           <a href="/contact/">Contact</a>
@@ -1714,6 +1718,8 @@ function PublicSite() {
         headerBehavior={headerBehavior}
         onHeaderBehaviorChange={setHeaderBehavior}
         topics={publicTopics}
+        onFocusSearch={focusPublicSearch}
+        onOpenSavedStories={openSavedStories}
         onSelectCategory={(nextCategory) => {
           setCategory(nextCategory)
           setSearch('')
