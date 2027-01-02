@@ -466,7 +466,7 @@
     {
       "filename": "20270102052434_prime_media_retire_legacy_admin_storage_policies.sql",
       "version": "20270102052434",
-      "sha256": ""
+      "sha256": "5a4cbf491c5ed84ff6000292185d76b8acb1588d8365cf44d7904f0002e24f32"
     }
   ],
   "production_applied_migration_count": 133,
