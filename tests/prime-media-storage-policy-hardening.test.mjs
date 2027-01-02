@@ -17,3 +17,12 @@ test('non-news-images bucket access remains unchanged and no active-staff bypass
   assert.equal((sql.match(/bucket_id <> 'news-images'::text/g) || []).length, 4)
   assert.doesNotMatch(sql, /newsroom_account_is_active\(\)/i)
 })
+
+const legacyAdminSql = readFileSync(new URL('../supabase/migrations/20270102052434_prime_media_retire_legacy_admin_storage_policies.sql', import.meta.url), 'utf8')
+
+test('legacy admin image policies are retired in favour of the active image-management gate', () => {
+  assert.match(legacyAdminSql, /DROP POLICY IF EXISTS "Admins can upload news images"/)
+  assert.match(legacyAdminSql, /DROP POLICY IF EXISTS "Admins can update news images"/)
+  assert.match(legacyAdminSql, /DROP POLICY IF EXISTS "Admins can delete news images"/)
+  assert.match(legacyAdminSql, /prime_media_authorized_storage_/i)
+})
