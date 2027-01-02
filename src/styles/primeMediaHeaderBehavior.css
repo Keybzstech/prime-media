@@ -475,3 +475,26 @@
     transform: none;
   }
 }
+
+
+/* Header utility actions share the same clear, keyboard-accessible treatment. */
+.site .nav-utility-links button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 10px 2px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.site .nav-utility-links button:hover,
+.site .nav-utility-links button:focus-visible {
+  color: #f5c7ca;
+  text-decoration: underline;
+}
