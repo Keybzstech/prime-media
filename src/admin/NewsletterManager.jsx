@@ -60,34 +60,34 @@ export default function NewsletterManager({ currentUserId }) {
     }
     setLoading(true)
     try {
-    const [subscriberResult, campaignResult, totalCount, activeCount, pendingCount, unsubscribedCount, breakingCount] = await Promise.all([
-      supabase.from('newsletter_subscribers')
-        .select('id,email,status,newsletter_consent,breaking_alerts_consent,consented_at,confirmed_at,unsubscribed_at,created_at')
-        .order('created_at', { ascending: false }).limit(1000),
-      supabase.from('newsletter_campaigns')
-        .select('id,subject,preview_text,audience,status,recipient_count,sent_count,last_error,created_at,sent_at')
-        .order('created_at', { ascending: false }).limit(50),
-      supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }),
-      supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'active').eq('newsletter_consent', true),
-      supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-      supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed'),
-      supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'active').eq('breaking_alerts_consent', true)
-    ])
-    const countError = [totalCount, activeCount, pendingCount, unsubscribedCount, breakingCount].find(result => result.error)?.error
-    if (subscriberResult.error || campaignResult.error || countError) {
-      setMessage(subscriberResult.error?.message || campaignResult.error?.message || countError?.message || 'Could not load newsletter data.')
-      setMessageType('error')
-    } else {
-      setSubscribers(subscriberResult.data || [])
-      setCampaigns(campaignResult.data || [])
-      setServerStats({
-        total: totalCount.count || 0,
-        active: activeCount.count || 0,
-        pending: pendingCount.count || 0,
-        unsubscribed: unsubscribedCount.count || 0,
-        breakingAlerts: breakingCount.count || 0
-      })
-    }
+      const [subscriberResult, campaignResult, totalCount, activeCount, pendingCount, unsubscribedCount, breakingCount] = await Promise.all([
+        supabase.from('newsletter_subscribers')
+          .select('id,email,status,newsletter_consent,breaking_alerts_consent,consented_at,confirmed_at,unsubscribed_at,created_at')
+          .order('created_at', { ascending: false }).limit(1000),
+        supabase.from('newsletter_campaigns')
+          .select('id,subject,preview_text,audience,status,recipient_count,sent_count,last_error,created_at,sent_at')
+          .order('created_at', { ascending: false }).limit(50),
+        supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }),
+        supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'active').eq('newsletter_consent', true),
+        supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed'),
+        supabase.from('newsletter_subscribers').select('id', { count: 'exact', head: true }).eq('status', 'active').eq('breaking_alerts_consent', true)
+      ])
+      const countError = [totalCount, activeCount, pendingCount, unsubscribedCount, breakingCount].find(result => result.error)?.error
+      if (subscriberResult.error || campaignResult.error || countError) {
+        setMessage(subscriberResult.error?.message || campaignResult.error?.message || countError?.message || 'Could not load newsletter data.')
+        setMessageType('error')
+      } else {
+        setSubscribers(subscriberResult.data || [])
+        setCampaigns(campaignResult.data || [])
+        setServerStats({
+          total: totalCount.count || 0,
+          active: activeCount.count || 0,
+          pending: pendingCount.count || 0,
+          unsubscribed: unsubscribedCount.count || 0,
+          breakingAlerts: breakingCount.count || 0
+        })
+      }
     } catch (error) {
       setMessage(error?.message || 'Could not load newsletter data.')
       setMessageType('error')
@@ -104,7 +104,7 @@ export default function NewsletterManager({ currentUserId }) {
 
   async function saveDraft(event) {
     event.preventDefault()
-    if (!supabase) return
+    if (!supabase || saving) return
     if (!draft.subject.trim() || !draft.content_text.trim()) {
       setMessage('Add a subject and newsletter content before saving.')
       setMessageType('error')
@@ -113,23 +113,23 @@ export default function NewsletterManager({ currentUserId }) {
     setSaving(true)
     setMessage('')
     try {
-    const { error } = await supabase.from('newsletter_campaigns').insert({
-      subject: draft.subject.trim(),
-      preview_text: draft.preview_text.trim(),
-      content_text: draft.content_text.trim(),
-      audience: draft.audience,
-      status: 'draft',
-      created_by: currentUserId || null
-    })
-    if (error) {
-      setMessage(error.message)
-      setMessageType('error')
-    } else {
-      setDraft(EMPTY_DRAFT)
-      setMessage('Newsletter draft saved.')
-      setMessageType('success')
-      await load()
-    }
+      const { error } = await supabase.from('newsletter_campaigns').insert({
+        subject: draft.subject.trim(),
+        preview_text: draft.preview_text.trim(),
+        content_text: draft.content_text.trim(),
+        audience: draft.audience,
+        status: 'draft',
+        created_by: currentUserId || null
+      })
+      if (error) {
+        setMessage(error.message)
+        setMessageType('error')
+      } else {
+        setDraft(EMPTY_DRAFT)
+        setMessage('Newsletter draft saved.')
+        setMessageType('success')
+        await load()
+      }
     } catch (error) {
       setMessage(error?.message || 'Could not save newsletter draft.')
       setMessageType('error')
@@ -139,7 +139,7 @@ export default function NewsletterManager({ currentUserId }) {
   }
 
   async function sendCampaign(campaign) {
-    if (!supabase) return
+    if (!supabase || sendingId || campaign.status !== 'draft') return
     const audienceLabel = campaign.audience === 'breaking' ? 'confirmed breaking-news opt-ins' : 'confirmed newsletter subscribers'
     if (!window.confirm(`Send "${campaign.subject}" to ${audienceLabel}? This cannot be undone.`)) return
     setSendingId(campaign.id)
@@ -170,7 +170,7 @@ export default function NewsletterManager({ currentUserId }) {
           <h2>Newsletter & subscribers</h2>
           <p>Manage consented readers, prepare email briefings and review delivery history.</p>
         </div>
-        <button type="button" className="admin-button admin-light" onClick={load} disabled={loading}>Refresh audience</button>
+        <button type="button" className="admin-button admin-light" onClick={() => { setMessage(''); void load() }} disabled={loading || saving || Boolean(sendingId)}>Refresh audience</button>
       </div>
 
       {message && <p className={`admin-newsletter-message is-${messageType}`} role="status">{message}</p>}
