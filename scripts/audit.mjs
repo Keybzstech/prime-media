@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadEnv } from 'vite'
+import { resolveSupabaseConfig } from '../src/lib/supabaseConfig.mjs'
+import { resolvePublicSiteOrigin } from '../src/lib/publicSiteOrigin.mjs'
 
 const root = process.cwd()
 const env = {
@@ -29,17 +31,15 @@ checkFile('src/main.jsx', 'React application entry point')
 checkFile('src/lib/publicSeo.mjs', 'Public SEO helpers')
 checkFile('scripts/prerender-articles.mjs', 'Article prerender script')
 
-const supabaseUrl = String(env.VITE_SUPABASE_URL || '').trim()
-const publishableKey = String(
-  env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY || ''
-).trim()
-const siteUrl = String(env.VITE_PUBLIC_SITE_URL || env.URL || env.DEPLOY_PRIME_URL || '').trim()
+const supabaseConfig = resolveSupabaseConfig({ ...env, PROD: true })
+const siteUrl = resolvePublicSiteOrigin(env)
 
 if (isTrue(env.REQUIRE_ARTICLE_PRERENDER)) {
-  if (!supabaseUrl) errors.push('VITE_SUPABASE_URL is required because REQUIRE_ARTICLE_PRERENDER=true.')
-  if (!publishableKey) errors.push('VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) is required because article prerendering is mandatory.')
-  if (!siteUrl) errors.push('VITE_PUBLIC_SITE_URL (or Netlify URL) is required for canonical article URLs.')
-} else if (!supabaseUrl || !publishableKey) {
+  if (!supabaseConfig.ready) {
+    errors.push('A valid Supabase URL and browser-safe publishable/anon key are required because article prerendering is mandatory.')
+  }
+  if (!siteUrl) errors.push('A valid HTTPS public site origin is required for canonical article URLs.')
+} else if (!supabaseConfig.ready) {
   warnings.push('Supabase browser configuration is incomplete; live data and article prerendering will not be available in this environment.')
 }
 
