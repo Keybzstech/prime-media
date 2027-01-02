@@ -288,8 +288,8 @@ function SiteNavigation({
         </details>
         <div className="nav-utility-links">
           <button type="button" onClick={() => selectCategory('All News')}>Latest news</button>
-          <button type="button" onClick={onFocusSearch}>Search</button>
-          <button type="button" onClick={onOpenSavedStories}>Saved stories</button>
+          <button type="button" className="nav-utility-desktop-only" onClick={onFocusSearch}>Search</button>
+          <button type="button" className="nav-utility-desktop-only" onClick={onOpenSavedStories}>Saved stories</button>
           <a href="/edition/">Daily ePaper</a>
           <a href="/about/">About</a>
           <a href="/contact/">Contact</a>
