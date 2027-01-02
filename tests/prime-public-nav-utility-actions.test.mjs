@@ -11,3 +11,10 @@ test('desktop public navigation exposes search and saved stories actions', async
   assert.match(source, /onFocusSearch=\{focusPublicSearch\}/)
   assert.match(source, /onOpenSavedStories=\{openSavedStories\}/)
 })
+
+test('public header utility actions have consistent visible keyboard focus styling', async () => {
+  const css = await readFile(new URL('../src/styles/primeMediaHeaderBehavior.css', import.meta.url), 'utf8')
+  assert.match(css, /\.site \.nav-utility-links button/)
+  assert.match(css, /nav-utility-links button:hover/)
+  assert.match(css, /nav-utility-links button:focus-visible/)
+})
