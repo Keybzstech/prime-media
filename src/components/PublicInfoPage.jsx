@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { statisticsAllowed, setStatisticsPreference } from '../lib/readerStatistics.mjs'
 import { safeJsonLd } from '../lib/publicSeo.mjs'
 import PrimeMediaFooter from './PrimeMediaFooter.jsx'
 
@@ -46,6 +47,13 @@ function PageLinks() {
 
 export default function PublicInfoPage({ page }) {
   const config = PAGES[page] || PAGES.about
+  const [statisticsEnabled, setStatisticsEnabled] = useState(() => statisticsAllowed())
+  useEffect(() => {
+    const sync = () => setStatisticsEnabled(statisticsAllowed())
+    window.addEventListener('storage', sync)
+    window.addEventListener('focus', sync)
+    return () => { window.removeEventListener('storage', sync); window.removeEventListener('focus', sync) }
+  }, [])
 
   useEffect(() => {
     const canonical = `${window.location.origin}/${page}/`
@@ -140,6 +148,17 @@ export default function PublicInfoPage({ page }) {
               <p>Readers can unsubscribe using the link in each email. Where available, readers can change newsletter and breaking-alert preferences independently. A restricted suppression list may retain the minimum information needed to honour an unsubscribe request and prevent accidental re-enrolment.</p>
               <h2>Local reading preferences</h2>
               <p>Followed sections, saved stories and recently opened story IDs may be stored in the reader’s browser on that device. These local preferences are not sent to the newsroom as a personal profile.</p>
+              <h2>Optional readership statistics</h2>
+              <p>If you opt in, Prime Media sends the article ID and random browser and session identifiers to count article reads. This is pseudonymous measurement, not a personal reading profile. Statistics are off by default and separate from likes, newsletter consent and local reading preferences.</p>
+              <div className="reader-statistics-consent">
+                <label>
+                  <input type="checkbox" checked={statisticsEnabled} onChange={event => {
+                    const enabled = event.currentTarget.checked
+                    if (setStatisticsPreference(enabled)) setStatisticsEnabled(enabled)
+                  }} aria-describedby="privacy-statistics-note" />
+                  <span><strong>Allow article-read statistics</strong><small id="privacy-statistics-note">Turning this off stops future article-read tracking and clears the dedicated identifiers on this device. Previously recorded statistics are not automatically deleted.</small></span>
+                </label>
+              </div>
               <h2>Contact</h2>
               {CONTACT_EMAIL ? <p>For privacy enquiries, contact <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</p> : <p>Publisher contact details must be configured before a privacy enquiry email can be displayed.</p>}
             </>
