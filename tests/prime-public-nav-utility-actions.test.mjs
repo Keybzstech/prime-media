@@ -17,4 +17,5 @@ test('public header utility actions have consistent visible keyboard focus styli
   assert.match(css, /\.site \.nav-utility-links button/)
   assert.match(css, /nav-utility-links button:hover/)
   assert.match(css, /nav-utility-links button:focus-visible/)
+  assert.match(css, /@media \\(max-width: 800px\\)[\\s\\S]*?nav-utility-desktop-only/)
 })
