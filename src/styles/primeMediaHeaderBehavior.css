@@ -498,3 +498,8 @@
   color: #f5c7ca;
   text-decoration: underline;
 }
+
+@media (max-width: 800px) {
+  /* The compact bottom navigation already provides Search and Saved actions. */
+  .site .nav-utility-desktop-only { display: none; }
+}
