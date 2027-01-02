@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveSupabaseConfig } from '../src/lib/supabaseConfig.mjs'
+import { resolvePublicSiteOrigin } from '../src/lib/publicSiteOrigin.mjs'
 
 const production = { PROD: true }
 const projectUrl = 'https://lmvvilcrnbjezzltgegz.supabase.co'
@@ -58,4 +59,21 @@ test('article prerendering uses the same validated production fallback as the br
   assert.match(script, /resolveSupabaseConfig\(\{ \.\.\.env, PROD: true \}\)/)
   assert.match(script, /supabaseConfig\.ready \? supabaseConfig\.url/)
   assert.match(script, /supabaseConfig\.ready \? supabaseConfig\.key/)
+})
+
+test('Cloudflare production builds have the canonical public origin by default', () => {
+  assert.equal(resolvePublicSiteOrigin({}), 'https://the-prime-media.pages.dev')
+  assert.equal(resolvePublicSiteOrigin({ CF_PAGES_BRANCH: 'main', CF_PAGES_URL: 'https://commit.the-prime-media.pages.dev' }), 'https://the-prime-media.pages.dev')
+})
+
+test('Cloudflare preview builds use their preview origin when no canonical override is supplied', () => {
+  assert.equal(
+    resolvePublicSiteOrigin({ CF_PAGES_BRANCH: 'preview/fix', CF_PAGES_URL: 'https://preview.the-prime-media.pages.dev' }),
+    'https://preview.the-prime-media.pages.dev'
+  )
+})
+
+test('an explicit public origin and existing Netlify preview origin remain supported', () => {
+  assert.equal(resolvePublicSiteOrigin({ VITE_PUBLIC_SITE_URL: 'https://news.example.com' }), 'https://news.example.com')
+  assert.equal(resolvePublicSiteOrigin({ DEPLOY_PRIME_URL: 'https://deploy-preview.example.net' }), 'https://deploy-preview.example.net')
 })
